@@ -441,6 +441,8 @@ textarea.big-input { resize: vertical; font-weight: 600; }
   border: 0; border-radius: .8rem; padding: .7rem 1.1rem; background: var(--accent); color: #fff; font-weight: 800;
 }
 .linkish { border: 0; background: none; color: var(--accent); font-weight: 800; padding: 0; }
+a.btn { display: inline-block; text-decoration: none; }
+.cal-actions { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: 1rem; }
 
 .show-past { display: none; }
 
@@ -1213,7 +1215,18 @@ textarea.big-input { resize: vertical; font-weight: 600; }
       '<div class="who">' + chipsFor(e.who) + '</div>' +
       (e.location ? '<div>📍 ' + esc(e.location) + '</div>' : '') +
       (e.description ? '<div class="desc">' + esc(e.description) + '</div>' : '') +
-      (e.calendar ? '<div class="section-label">Calendar: ' + esc(e.calendar) + '</div>' : ''));
+      (e.calendar ? '<div class="section-label">Calendar: ' + esc(e.calendar) + '</div>' : '') +
+      (/^https:\/\/calendar\.google\.com\//.test(e.edit || '')
+        ? '<div class="cal-actions"><a class="btn ghost" href="' + esc(e.edit) + '" target="_blank" rel="noopener">✏️ Edit in Google Calendar</a></div>' : ''));
+  }
+
+  // Google Calendar's "new event" page with this day filled in (9–10 AM; change it there).
+  function addEventLink(k) {
+    var d = k.replace(/-/g, '');
+    var tz = '';
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+    return 'https://calendar.google.com/calendar/render?action=TEMPLATE&dates=' + d + 'T090000/' + d + 'T100000' +
+      (tz ? '&ctz=' + encodeURIComponent(tz) : '');
   }
 
   function showDay(di) {
@@ -1224,7 +1237,8 @@ textarea.big-input { resize: vertical; font-weight: 600; }
       ? '<div class="section-label">School menu</div><div>🥣 <b>Breakfast:</b> ' + esc(dm.breakfast || '—') + '</div><div>🍎 <b>Lunch:</b> ' + esc(dm.lunch || '—') + '</div>' : '';
     openModal('<h3>' + DOW[dt.getDay()] + ', ' + MONTH[dt.getMonth()] + ' ' + dt.getDate() + '</h3>' +
       '<div class="section-label">The day</div>' +
-      dayFlowHtml(day, di, day.date === todayKey() ? 'today' : '') + menu);
+      dayFlowHtml(day, di, day.date === todayKey() ? 'today' : '') + menu +
+      '<div class="cal-actions"><a class="btn" href="' + esc(addEventLink(day.date)) + '" target="_blank" rel="noopener">+ Add event</a></div>');
   }
 
   function showRules() {
@@ -1555,6 +1569,29 @@ textarea.big-input { resize: vertical; font-weight: 600; }
   }
   var viaScript = !state.cfg && window.google && google.script && google.script.run && google.script.url;
   if (!viaScript) render();
+  // ------------------------------------------------------------ keep the wall screen awake (not at night, not on phones)
+
+  var wakeLock = null;
+  function keepAwake() {
+    if (!('wakeLock' in navigator)) return;
+    var want = document.visibilityState === 'visible' && !isNight() && window.matchMedia('(min-width: 900px)').matches;
+    if (!want) { if (wakeLock) { wakeLock.release().catch(function () {}); wakeLock = null; } return; }
+    if (wakeLock) return;
+    navigator.wakeLock.request('screen').then(function (l) {
+      wakeLock = l;
+      l.addEventListener('release', function () { if (wakeLock === l) wakeLock = null; });
+    }).catch(function () { /* not allowed here (e.g. inside Google's frame) */ });
+  }
+  document.addEventListener('visibilitychange', keepAwake);
+  setInterval(keepAwake, 60000);
+  keepAwake();
+
+  // ------------------------------------------------------------ open instantly / work through Wi-Fi drops (hosted page only)
+
+  if ('serviceWorker' in navigator && location.protocol === 'https:' && !/google(usercontent)?\.com$/.test(location.hostname)) {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+
   if (state.cfg) refresh();
   // Served by the Apps Script but its config line didn't arrive: read the key from the page's own link (…/exec?view=KEY).
   else if (viaScript) {

@@ -288,7 +288,7 @@ function buildPayload_(settings, now, offset) {
       if (!byKey[k]) continue;
       byKey[k].events.push({
         title: ev.title, who: ev.who, allDay: ev.allDay, start: ev.start, end: ev.end,
-        location: ev.location, description: ev.description, calendar: ev.calendar,
+        location: ev.location, description: ev.description, calendar: ev.calendar, edit: ev.edit,
         part: count > 1 ? [n, count] : null
       });
     }
@@ -366,6 +366,7 @@ function readEvents_(settings, people, from, to, tz, warnings) {
         var s = allDay ? ev.getAllDayStartDate() : ev.getStartTime();
         var e = allDay ? ev.getAllDayEndDate() : ev.getEndTime();
         var id = ev.getId() + '|' + s.getTime();
+        var edit = editLink_(ev, cal, s, allDay, tz);
         if (seen[id]) return;
         seen[id] = true;
         var startKey = Utilities.formatDate(s, tz, 'yyyy-MM-dd');
@@ -388,7 +389,8 @@ function readEvents_(settings, people, from, to, tz, warnings) {
           endKey: endKey,
           location: ev.getLocation() || '',
           description: cleanText_(ev.getDescription()).slice(0, 500),
-          calendar: calName
+          calendar: calName,
+          edit: edit
         });
       });
     });
@@ -507,6 +509,20 @@ function readRules_() {
     .map(function (r) { return { not: clean_(r[0]), will: clean_(r[1]) }; })
     .filter(function (r) { return r.not || r.will; });
   function clean_(s) { return String(s || '').trim().replace(/^[-–•]\s*/, ''); }
+}
+
+// Link that opens this event in Google Calendar (only for events made in Google Calendar,
+// not ones from subscribed feeds, which can't be edited there anyway).
+function editLink_(ev, cal, start, allDay, tz) {
+  try {
+    var uid = String(ev.getId() || '');
+    if (!/@google\.com$/.test(uid)) return '';
+    var id = uid.replace(/@google\.com$/, '');
+    if (ev.isRecurringEvent()) {
+      id += '_' + (allDay ? Utilities.formatDate(start, tz, 'yyyyMMdd') : Utilities.formatDate(start, 'UTC', "yyyyMMdd'T'HHmmss'Z'"));
+    }
+    return 'https://calendar.google.com/calendar/event?eid=' + Utilities.base64EncodeWebSafe(id + ' ' + cal.getId()).replace(/=+$/, '');
+  } catch (err) { return ''; }
 }
 
 // Upcoming countdowns (soonest first). "Every year" rows roll over to next year once the date passes.
