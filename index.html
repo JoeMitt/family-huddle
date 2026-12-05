@@ -1,0 +1,1553 @@
+<!DOCTYPE html>
+<!-- Family Huddle dashboard, single-file version served by Google Apps Script.
+     Built from the dashboard/ folder by dev/build.js. Don't edit by hand. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base target="_blank">
+<title>Family Huddle</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Happy+Monkey&family=Nunito:wght@500;600;700;800&display=swap">
+<style>
+/* Family Huddle dashboard
+   Sized for a landscape Cozyla (1920×1080-ish); everything scales with the screen.
+   Phones and portrait screens get a stacked, scrollable layout. */
+
+:root {
+  --bg: #fbf6ee;
+  --card: #ffffff;
+  --ink: #2b2a33;
+  --muted: #7d7889;
+  --line: #ece4d8;
+  --slot-line: #dccbb1;
+  --accent: #f08a24;
+  --accent-soft: #fff1dc;
+  --today: #fffaf2;
+  --theme-bg: #fff1d6;
+  --theme-ink: #8a4b06;
+  --no: #c2410c;
+  --yes: #15803d;
+  --radius: 1.1rem;
+  --shadow: 0 1px 2px rgba(60, 40, 10, .06), 0 6px 18px rgba(60, 40, 10, .07);
+  color-scheme: light;
+}
+
+html.night {
+  --bg: #121218;
+  --card: #1c1c24;
+  --ink: #ecebf2;
+  --muted: #9a97a8;
+  --line: #2d2d38;
+  --slot-line: #474756;
+  --accent: #f59e42;
+  --accent-soft: #2e2418;
+  --today: #221d18;
+  --theme-bg: #2e2418;
+  --theme-ink: #fbc98a;
+  --no: #fb923c;
+  --yes: #4ade80;
+  --shadow: none;
+  color-scheme: dark;
+}
+html.night body { filter: brightness(.82); }
+
+* { box-sizing: border-box; }
+
+html {
+  /* ~19px on a 1920×1080 screen */
+  font-size: clamp(13px, calc(0.85vw + 0.25vh), 26px);
+}
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button { font: inherit; color: inherit; cursor: pointer; }
+a { color: inherit; }
+
+.splash {
+  height: 100vh; display: grid; place-items: center;
+  font-family: 'Happy Monkey', cursive; font-size: 3rem; color: var(--muted);
+}
+
+#app {
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) minmax(0, 23vh) auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .8rem;
+  padding: 1rem 1.2rem .45rem;
+  padding-top: max(1rem, env(safe-area-inset-top));
+  overflow: hidden;
+}
+#app.no-cards { grid-template-rows: auto minmax(0, 1fr) auto; }
+
+/* ---------------------------------------------------------- header */
+
+.top {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 1.5rem;
+}
+.brand h1 {
+  font-family: 'Happy Monkey', cursive;
+  font-weight: 400;
+  font-size: 2.4rem;
+  margin: 0 0 .2rem;
+  line-height: 1;
+}
+.week-nav { display: flex; align-items: center; gap: .4rem; }
+.range { font-weight: 700; color: var(--muted); min-width: 10.5rem; text-align: center; }
+.nav {
+  width: 2.2rem; height: 2.2rem; border-radius: 50%;
+  border: 0; background: var(--card); box-shadow: var(--shadow);
+  font-size: 1.4rem; line-height: 1; padding-bottom: .15rem;
+}
+.pill {
+  border: 0; border-radius: 99px; padding: .35rem .8rem;
+  background: var(--accent); color: #fff; font-weight: 800; font-size: .85rem;
+}
+
+.legend { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; }
+.chip {
+  display: inline-flex; align-items: center; gap: .45rem;
+  padding: .35rem .9rem .35rem .7rem; border-radius: 99px;
+  background: var(--card); box-shadow: var(--shadow);
+  font-weight: 800; font-size: 1.05rem;
+}
+.chip i { width: .85rem; height: .85rem; border-radius: 50%; background: var(--c); display: inline-block; }
+
+.now { display: flex; align-items: center; gap: 1.4rem; }
+.wx-now { display: flex; align-items: center; gap: .6rem; }
+.wx-now .wx-icon { font-size: 2.6rem; line-height: 1; }
+.wx-now .wx-temp { font-size: 2.2rem; font-weight: 800; line-height: 1; }
+.wx-now .wx-sub { font-size: .85rem; color: var(--muted); font-weight: 700; line-height: 1.3; }
+.clock { text-align: right; }
+.clock .time { font-size: 3.1rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.clock .time small { font-size: 1.1rem; margin-left: .2rem; color: var(--muted); letter-spacing: 0; }
+.clock .date { font-weight: 700; color: var(--muted); }
+
+/* ---------------------------------------------------------- week */
+
+.week {
+  display: grid;
+  grid-template-columns: var(--cols, repeat(7, 1fr));
+  gap: .6rem;
+  min-height: 0;
+}
+.day {
+  background: var(--card);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+.day.today { border-color: var(--accent); background: var(--today); }
+.day.past { opacity: .5; }
+
+.day-h {
+  display: flex; justify-content: space-between; align-items: flex-end;
+  padding: .65rem .75rem .45rem;
+}
+.day-name {
+  font-weight: 800; text-transform: uppercase; letter-spacing: .07em;
+  font-size: .78rem; color: var(--muted);
+}
+.day.today .day-name { color: var(--accent); }
+.today-badge {
+  display: inline-block; margin-left: .35rem; padding: .05rem .4rem; border-radius: .4rem;
+  background: var(--accent); color: #fff; font-size: .68rem; letter-spacing: .05em; vertical-align: .1em;
+}
+.day-num { font-size: 2.1rem; font-weight: 800; line-height: 1; }
+.day-wx { text-align: right; font-weight: 800; font-size: .95rem; line-height: 1.15; white-space: nowrap; }
+.day-wx .wx-i { font-size: 1.35rem; display: block; }
+.day-wx small { color: var(--muted); font-weight: 700; }
+
+/* A day reads top to bottom: morning → lunch → afternoon → dinner → evening → theme night.
+   The morning and afternoon areas stretch, so lunch sits mid-column and dinner/theme sit at the bottom. */
+.flow {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: .35rem;
+  padding: 0 .5rem .55rem;
+}
+.day-note { font-size: .82rem; font-weight: 700; color: var(--muted); padding: 0 .15rem; flex-shrink: 0; }
+
+.events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: .35rem;
+}
+.events.evening { flex: 0 1 auto; }
+
+.slot { flex-shrink: 0; border-radius: .6rem; line-height: 1.25; }
+.slot.meal {
+  display: flex; gap: .4rem; align-items: flex-start;
+  padding: .38rem .55rem;
+  background: var(--bg);
+  border: 1.5px dashed var(--slot-line);
+  font-size: .88rem; font-weight: 700;
+}
+.slot.meal .slot-i { line-height: 1.15; }
+.slot.meal b {
+  display: block; color: var(--muted); font-size: .68rem;
+  text-transform: uppercase; letter-spacing: .06em;
+}
+.slot.theme {
+  padding: .4rem .6rem;
+  background: var(--theme-bg);
+  color: var(--theme-ink);
+  font-family: 'Happy Monkey', cursive;
+  font-size: .92rem;
+}
+.ev {
+  display: flex; gap: .45rem; align-items: flex-start;
+  padding: .42rem .5rem .42rem .45rem;
+  border-radius: .6rem;
+  background: var(--tint);
+  border-left: .28rem solid var(--c);
+  font-size: .95rem; line-height: 1.2;
+  flex-shrink: 0;
+}
+.ev.allday { background: var(--tint-strong); font-weight: 700; }
+.ev.done { opacity: .45; }
+.ev.now { box-shadow: 0 0 0 2px var(--c); }
+.ev .marks { display: flex; flex-direction: column; gap: .2rem; padding-top: .22rem; flex-shrink: 0; }
+.ev .dot { width: .62rem; height: .62rem; border-radius: 50%; display: block; }
+.ev .emo { font-size: .9rem; line-height: 1; }
+.ev-body { min-width: 0; overflow-wrap: anywhere; }
+.ev-time { display: block; font-size: .76rem; font-weight: 800; color: var(--c); filter: saturate(1.1) brightness(.85); }
+html.night .ev-time { filter: brightness(1.35); }
+.now-tag {
+  display: inline-block; margin-left: .3rem; padding: 0 .3rem; border-radius: .3rem;
+  background: var(--c); color: #fff; font-size: .65rem; letter-spacing: .04em; filter: none;
+}
+.events .empty { color: var(--muted); font-size: .85rem; font-style: italic; padding: .2rem .3rem; }
+.events .more { color: var(--accent); font-weight: 800; font-size: .85rem; padding: .1rem .35rem; flex-shrink: 0; }
+
+/* "compact" layout: same order as flow, but packed at the top with light meal lines */
+.flow.compact .events { flex: 0 1 auto; }
+.flow.compact .slot.meal { border: 0; background: none; padding: .1rem .3rem; font-size: .84rem; font-weight: 600; }
+.flow.compact .slot.meal b { display: inline; margin-right: .3rem; font-size: .7rem; }
+
+/* "classic" layout: theme on top, events, meals at the bottom of the column */
+.classic { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.classic .events { padding: 0 .5rem .5rem; }
+.classic .day-note { padding: 0 .6rem .45rem; }
+.theme-bottom {
+  margin-top: .15rem; padding: .3rem .55rem; border-radius: .6rem;
+  background: var(--theme-bg); color: var(--theme-ink);
+  font-family: 'Happy Monkey', cursive; font-size: .9rem; line-height: 1.25;
+}
+.tbd { color: var(--muted); font-style: italic; opacity: .8; }
+.meals {
+  border-top: 1px dashed var(--line);
+  padding: .45rem .65rem .55rem;
+  font-size: .84rem; display: grid; gap: .25rem; line-height: 1.25; flex-shrink: 0;
+}
+.meal { display: flex; gap: .35rem; }
+.meal b { color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; margin-right: .2rem; }
+
+/* ---------------------------------------------------------- cards */
+
+.cards { display: grid; gap: .8rem; min-height: 0; }
+.cards-1 { grid-template-columns: 1fr; }
+.cards-2 { grid-template-columns: 1fr 1fr; }
+.cards-3 { grid-template-columns: 1fr 1.2fr 1.3fr; }
+
+.card {
+  background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow);
+  padding: .8rem 1.1rem; overflow: hidden; min-height: 0;
+}
+.card h2 {
+  margin: 0 0 .55rem; font-size: 1.05rem; font-weight: 800;
+  display: flex; align-items: baseline; gap: .5rem;
+}
+.card h2 .sub { color: var(--muted); font-weight: 700; font-size: .85rem; }
+.card-link {
+  margin-left: auto; color: var(--accent); font-weight: 800; font-size: .85rem;
+  text-decoration: none; white-space: nowrap;
+}
+.muted { color: var(--muted); }
+
+.menu-row { display: flex; gap: .6rem; margin-bottom: .45rem; line-height: 1.25; }
+.menu-row .mi { font-size: 1.4rem; line-height: 1.1; }
+.menu-row b { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.menu-row p {
+  margin: .05rem 0 0; font-weight: 700;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+
+.menu-week { list-style: none; margin: 0; padding: 0; display: grid; gap: .1rem; }
+.menu-week li { display: grid; grid-template-columns: 2.6rem 1fr; gap: .5rem; line-height: 1.2; padding: .1rem .35rem; border-radius: .5rem; font-size: .92rem; }
+.menu-week li.today { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.menu-week li.past { opacity: .5; }
+.menu-week .dw { font-weight: 800; font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding-top: .1rem; }
+.menu-week p { margin: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.notes { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; }
+.notes li { display: flex; gap: .55rem; align-items: flex-start; line-height: 1.3; font-weight: 600; }
+.notes .dots { display: flex; gap: .15rem; padding-top: .4rem; flex-shrink: 0; }
+.notes .dot { width: .6rem; height: .6rem; border-radius: 50%; display: block; }
+
+.rules-card { cursor: pointer; }
+.rule { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; transition: opacity .5s; }
+.rule.fade { opacity: 0; }
+.rule p { margin: .25rem 0 0; font-weight: 700; font-size: 1.1rem; line-height: 1.3; }
+.tag {
+  display: inline-block; padding: .1rem .5rem; border-radius: .4rem;
+  font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em;
+}
+.tag.no { background: rgba(194, 65, 12, .12); color: var(--no); }
+.tag.yes { background: rgba(21, 128, 61, .12); color: var(--yes); }
+
+/* ---------------------------------------------------------- status line */
+
+.status {
+  display: flex; justify-content: space-between; gap: 1rem;
+  font-size: .75rem; color: var(--muted); font-weight: 600;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.status .warn { color: var(--no); }
+.status a { text-decoration: none; font-weight: 800; color: var(--accent); }
+
+/* ---------------------------------------------------------- modal */
+
+#modal[hidden] { display: none; }
+#modal { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 1rem; }
+.modal-bg { position: absolute; inset: 0; background: rgba(20, 16, 10, .45); }
+.modal {
+  position: relative; width: min(38rem, 100%); max-height: 88vh; overflow: auto;
+  background: var(--card); border-radius: 1.3rem; padding: 1.4rem 1.5rem 1.5rem;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .25);
+}
+.modal h3 { margin: 0 2rem .3rem 0; font-size: 1.6rem; line-height: 1.2; }
+.modal .meta { color: var(--muted); font-weight: 700; margin-bottom: .8rem; }
+.modal .desc { white-space: pre-wrap; line-height: 1.4; margin-top: .8rem; }
+.modal-x {
+  position: absolute; top: .8rem; right: .8rem; width: 2.4rem; height: 2.4rem; border-radius: 50%;
+  border: 0; background: var(--bg); font-size: 1.1rem;
+}
+.modal .flow { padding: 0; margin: .4rem 0 .2rem; }
+.modal .events { overflow: visible; flex: none; }
+.modal .events:empty { display: none; }
+.modal .section-label {
+  margin: 1rem 0 .35rem; font-size: .75rem; font-weight: 800; letter-spacing: .07em;
+  text-transform: uppercase; color: var(--muted);
+}
+.modal .who { display: flex; gap: .4rem; flex-wrap: wrap; margin-bottom: .6rem; }
+.modal .chip { font-size: .9rem; box-shadow: none; background: var(--bg); }
+.rules-table { width: 100%; border-collapse: collapse; }
+.rules-table th { text-align: left; padding: .4rem .5rem; }
+.rules-table td { padding: .55rem .5rem; border-top: 1px solid var(--line); vertical-align: top; line-height: 1.3; font-weight: 600; }
+
+/* ---------------------------------------------------------- editing */
+
+.plan-btn { background: var(--card); color: var(--accent); box-shadow: var(--shadow); margin-left: .3rem; }
+[data-edit] { cursor: pointer; border-radius: .45rem; }
+.meal[data-edit]:hover, .meal[data-edit]:active { background: var(--accent-soft); }
+.card h2 .linkish { font-size: .85rem; }
+
+.modal.wide { width: min(64rem, 100%); }
+.edit-form { margin-top: .6rem; }
+.big-input, .pf input, .pf select {
+  width: 100%; font: inherit; color: var(--ink);
+  padding: .6rem .75rem; border-radius: .7rem;
+  border: 2px solid var(--line); background: var(--bg);
+}
+.big-input { font-size: 1.2rem; font-weight: 700; }
+textarea.big-input { resize: vertical; font-weight: 600; }
+.big-input:focus, .pf input:focus, .pf select:focus { outline: none; border-color: var(--accent); }
+.pf { display: block; min-width: 0; }
+.pf > span {
+  display: block; margin: 0 0 .2rem .15rem; font-size: .7rem; font-weight: 800;
+  letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+}
+.pf-row { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; margin-top: .7rem; }
+.hint { color: var(--muted); font-size: .85rem; margin: .5rem 0 0; }
+.form-actions { display: flex; align-items: center; gap: .6rem; margin-top: 1rem; flex-wrap: wrap; }
+.form-actions.sticky { position: sticky; bottom: -1.5rem; background: var(--card); padding: .8rem 0 .2rem; margin-bottom: -.2rem; }
+.btn.ghost { background: var(--bg); color: var(--ink); }
+.btn:disabled { opacity: .6; }
+.form-status { font-weight: 700; color: var(--muted); margin: .4rem 0 0; }
+.form-status.warn { color: var(--no); }
+
+.plan-nav { display: flex; align-items: center; gap: .6rem; margin: .2rem 0 .4rem; }
+.plan-nav .nav { box-shadow: none; background: var(--bg); }
+.plan-row {
+  display: grid; grid-template-columns: 4.2rem 1fr 1fr 1fr; gap: .6rem; align-items: end;
+  padding: .55rem 0; border-top: 1px solid var(--line);
+}
+.plan-row.is-today .plan-day b { color: var(--accent); }
+.plan-day { display: flex; flex-direction: column; padding-bottom: .55rem; line-height: 1.15; }
+.plan-day b { font-size: 1.05rem; }
+.plan-day span { color: var(--muted); font-weight: 700; font-size: .85rem; }
+.pf-theme input { font-family: 'Happy Monkey', cursive; }
+
+.toast {
+  position: fixed; left: 50%; bottom: 2rem; transform: translate(-50%, 1rem); opacity: 0;
+  background: var(--ink); color: var(--bg); font-weight: 800; padding: .7rem 1.3rem; border-radius: 99px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .2); transition: opacity .3s, transform .3s; z-index: 20;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------------------------------------------------------- setup screen */
+
+.setup { min-height: 100vh; display: grid; place-items: center; padding: 1.5rem; }
+.setup-card {
+  width: min(34rem, 100%); background: var(--card); border-radius: 1.4rem; box-shadow: var(--shadow);
+  padding: 2rem; line-height: 1.45;
+}
+.setup-card h1 { font-family: 'Happy Monkey', cursive; font-weight: 400; font-size: 2.4rem; margin: 0 0 .5rem; }
+.setup-card .warn { color: var(--no); font-weight: 700; }
+.setup-card form { display: flex; gap: .5rem; margin: 1rem 0; }
+.setup-card input {
+  flex: 1; min-width: 0; font: inherit; padding: .7rem .9rem; border-radius: .8rem;
+  border: 2px solid var(--line); background: var(--bg); color: var(--ink);
+}
+.setup-card form button, .btn {
+  border: 0; border-radius: .8rem; padding: .7rem 1.1rem; background: var(--accent); color: #fff; font-weight: 800;
+}
+.linkish { border: 0; background: none; color: var(--accent); font-weight: 800; padding: 0; }
+
+.show-past { display: none; }
+
+/* ---------------------------------------------------------- phones & portrait screens */
+
+@media (max-width: 820px), (max-aspect-ratio: 4/5) {
+  html { font-size: 16px; }
+  #app, #app.no-cards {
+    height: auto; min-height: 100vh; overflow: visible;
+    grid-template-rows: none;
+    padding: max(.9rem, env(safe-area-inset-top)) .9rem 1.2rem;
+  }
+  .top { grid-template-columns: minmax(0, 1fr) auto; gap: .6rem .8rem; }
+  .brand { display: contents; }
+  .brand h1 { font-size: 1.55rem; white-space: nowrap; grid-row: 1; grid-column: 1; align-self: center; margin: 0; }
+  .now { grid-row: 1; grid-column: 2; }
+  .week-nav { grid-row: 2; grid-column: 1 / -1; }
+  .range { min-width: 0; white-space: nowrap; font-size: .85rem; }
+  .nav { width: 1.9rem; height: 1.9rem; }
+  .legend { grid-column: 1 / -1; grid-row: 3; justify-content: flex-start; }
+  .chip { font-size: .9rem; padding: .25rem .7rem .25rem .55rem; }
+  .now { gap: .8rem; }
+  .wx-now { gap: .3rem; }
+  .wx-now .wx-icon { font-size: 1.5rem; }
+  .wx-now .wx-temp { font-size: 1.3rem; }
+  .wx-now .wx-sub { display: none; }
+  .clock .time { font-size: 1.6rem; }
+  .clock .time small { font-size: .8rem; }
+  .clock .date { display: none; }
+
+  .week { grid-template-columns: 1fr !important; }
+  .events { overflow: visible; flex: none; }
+  .events:empty { display: none; }
+  .events .more { display: none; }
+  .day.past { display: none; }
+  .week.with-past .day.past { display: flex; }
+  .show-past {
+    display: block; border: 0; background: none; color: var(--accent); font-weight: 800;
+    padding: .2rem 0; text-align: left;
+  }
+  .cards, .cards-2, .cards-3 { grid-template-columns: 1fr; }
+  .plan-btn { margin-left: auto; }
+  .modal { padding: 1.1rem 1rem 1.2rem; max-height: 92vh; }
+  .plan-row { grid-template-columns: 1fr 1fr; gap: .45rem .5rem; padding: .7rem 0; }
+  .plan-day { grid-column: 1 / -1; flex-direction: row; gap: .4rem; align-items: baseline; padding: 0; }
+  .pf-theme { grid-column: 1 / -1; }
+  .big-input, .pf input, .pf select { font-size: 16px; } /* stops iPhone zooming in on tap */
+  .rule p { font-size: 1rem; }
+}
+
+/* portrait Cozyla (big, but tall) — a bit larger text */
+@media (min-width: 821px) and (max-aspect-ratio: 4/5) {
+  html { font-size: clamp(16px, 1.7vw, 26px); }
+}
+
+</style>
+<script>/*HUDDLE_CONFIG*/</script>
+
+<meta name="theme-color" content="#fbf6ee">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Huddle">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+</head>
+<body>
+<div id="app"><div class="splash">Family Huddle</div></div>
+<div id="modal" hidden></div>
+<script>
+/* Family Huddle dashboard
+ * Reads the JSON served by the Google Apps Script (apps-script/Code.gs) and draws the week.
+ * The link from the Sheet looks like  https://your-site/#api=<web app url>&key=<access key>
+ */
+(function () {
+  'use strict';
+
+  var CFG_KEY = 'huddle.cfg.v1';
+  var DATA_KEY = 'huddle.data.v1';
+  var WX_KEY = 'huddle.wx.v1';
+  var IDLE_MS = 2 * 60 * 1000;      // return to this week / close popups after 2 idle minutes
+  var RULE_MS = 15 * 1000;          // rotate the family rule every 15 seconds
+  var DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+  var state = {
+    cfg: null,
+    data: null,
+    offset: 0,
+    weather: null,
+    error: null,
+    lastOk: 0,
+    ruleIdx: 0,
+    showPast: false,
+    lastTouch: Date.now(),
+    refreshTimer: null,
+    scrolledToToday: false,
+    renderedKey: ''
+  };
+
+  // ------------------------------------------------------------ helpers
+
+  function $(s, el) { return (el || document).querySelector(s); }
+  function $$(s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function keyOf(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function parseKey(k) { var p = k.split('-'); return new Date(+p[0], +p[1] - 1, +p[2], 12); }
+  function addDays(k, n) { var d = parseKey(k); d.setDate(d.getDate() + n); return keyOf(d); }
+  function todayKey() { return keyOf(new Date()); }
+
+  function fmtTime(ms, withSuffix) {
+    var d = new Date(ms);
+    var h = d.getHours(), m = d.getMinutes();
+    var s = (h % 12 || 12) + (m ? ':' + pad(m) : '');
+    return withSuffix === false ? s : s + (h < 12 ? 'a' : 'p');
+  }
+  function timeLabel(e) {
+    if (e.allDay) return '';
+    if (e.part && e.part[0] > 1 && e.part[0] < e.part[1]) return 'All day';
+    if (e.part && e.part[0] === e.part[1]) return 'Until ' + fmtTime(e.end);
+    if (e.part && e.part[0] === 1) return fmtTime(e.start) + ' →';
+    var s = new Date(e.start), en = new Date(e.end);
+    if (e.end <= e.start) return fmtTime(e.start);
+    var samePeriod = (s.getHours() < 12) === (en.getHours() < 12);
+    return fmtTime(e.start, !samePeriod) + '–' + fmtTime(e.end);
+  }
+  function longTime(e) {
+    var s = new Date(e.start), en = new Date(e.end);
+    var day = function (d) { return DOW[d.getDay()] + ', ' + MONTH[d.getMonth()] + ' ' + d.getDate(); };
+    if (e.allDay) {
+      var last = new Date(e.end - 86400000);
+      return keyOf(s) === keyOf(last) || e.end <= e.start ? day(s) + ' · All day' : day(s) + ' – ' + day(last);
+    }
+    if (keyOf(s) === keyOf(en)) return day(s) + ' · ' + fmtTime(e.start) + ' – ' + fmtTime(e.end);
+    return day(s) + ' ' + fmtTime(e.start) + ' – ' + day(en) + ' ' + fmtTime(e.end);
+  }
+
+  var colorCache = {};
+  function safeColor(c) { return /^[#a-z0-9(),.%\s]+$/i.test(String(c || '')) ? c : '#64748b'; }
+  function rgb(c) {
+    c = safeColor(c);
+    if (colorCache[c]) return colorCache[c];
+    var ctx = document.createElement('canvas').getContext('2d');
+    ctx.fillStyle = '#64748b';
+    ctx.fillStyle = c;
+    var h = ctx.fillStyle, out;
+    if (h.charAt(0) === '#') out = [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+    else out = (h.match(/\d+(\.\d+)?/g) || [100, 116, 139]).slice(0, 3).map(Number);
+    colorCache[c] = out;
+    return out;
+  }
+  function rgba(c, a) { var v = rgb(c); return 'rgba(' + v[0] + ',' + v[1] + ',' + v[2] + ',' + a + ')'; }
+
+  function isAllName(n) { return /^(all|everyone|family|everybody)$/i.test(String(n).trim()); }
+  function peopleFor(names) {
+    var d = state.data, out = [];
+    (names || []).forEach(function (n) {
+      var p = d.people.filter(function (x) { return x.name.toLowerCase() === String(n).toLowerCase(); })[0];
+      if (p) out.push(p);
+    });
+    if (!out.length) {
+      var all = d.people.filter(function (x) { return isAllName(x.name); })[0];
+      out.push(all || { name: 'All', color: '#64748b', emoji: '' });
+    }
+    return out;
+  }
+
+  function parseClock(s) {
+    var m = String(s || '').trim().match(/^(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?\s*m?\.?$/i);
+    if (!m) return null;
+    var h = +m[1], min = +(m[2] || 0);
+    if (m[3]) h = (h % 12) + (/p/i.test(m[3]) ? 12 : 0);
+    return h * 60 + min;
+  }
+  function isNight() {
+    var forced = new URLSearchParams(location.search).get('theme');
+    if (forced === 'day' || forced === 'light') return false;
+    if (forced === 'night' || forced === 'dark') return true;
+    var st = state.data && state.data.settings;
+    if (!st) return false;
+    var a = parseClock(st.nightStart), b = parseClock(st.nightEnd);
+    if (a == null || b == null || a === b) return false;
+    var now = new Date(), n = now.getHours() * 60 + now.getMinutes();
+    return a < b ? (n >= a && n < b) : (n >= a || n < b);
+  }
+
+  function relDay(k) {
+    var t = todayKey();
+    if (k === t) return 'Today';
+    if (k === addDays(t, 1)) return 'Tomorrow';
+    var d = parseKey(k);
+    return DOW[d.getDay()] + ', ' + MON[d.getMonth()] + ' ' + d.getDate();
+  }
+
+  // ------------------------------------------------------------ config
+
+  function readHashConfig(hash) {
+    var h = new URLSearchParams(String(hash || '').replace(/^#/, ''));
+    if (h.get('api') && h.get('key')) return { api: h.get('api'), key: h.get('key') };
+    return null;
+  }
+  // "https://script.google.com/macros/s/…/exec?view=KEY" → { api, key }
+  var DIAG = '';
+  function readViewLink(raw) {
+    try {
+      var u = new URL(String(raw || '').trim());
+      var key = u.searchParams.get('view');
+      if (!key || !/\/exec$/.test(u.pathname)) return null;
+      return { api: u.origin + u.pathname, key: key };
+    } catch (e) { return null; }
+  }
+  function readConfig() {
+    // Served by the Apps Script itself (…/exec?view=KEY): it fills in HUDDLE_CONFIG
+    var hc = window.HUDDLE_CONFIG;
+    var bridge = !!(window.google && google.script && google.script.run);
+    DIAG = 'v5 · config ' + (hc ? (hc.mode || '?') : 'none') + ' · bridge ' + (bridge ? 'yes' : 'no') + ' · api ' + (hc && hc.api ? 'yes' : 'no');
+    if (hc && hc.mode === 'gas') {
+      if (window.google && google.script && google.script.run) return { gas: true, key: hc.key };
+      if (hc.api) return { api: hc.api, key: hc.key };
+    }
+    var q = new URLSearchParams(location.search);
+    var fromHash = readHashConfig(location.hash);
+    if (fromHash) {
+      try { localStorage.setItem(CFG_KEY, JSON.stringify(fromHash)); } catch (e) {}
+      return fromHash;
+    }
+    try { return JSON.parse(localStorage.getItem(CFG_KEY)) || null; } catch (e) { return null; }
+  }
+
+  // ------------------------------------------------------------ data
+
+  /** Sends an edit to the Sheet (through the Apps Script). */
+  function postAction(body) {
+    body.key = state.cfg.key;
+    var sent = state.cfg.gas
+      ? gasCall('huddlePost', [JSON.stringify(body)]).then(function (t) { return JSON.parse(t); })
+      // text/plain body = no CORS preflight, which Apps Script can't answer
+      : fetch(state.cfg.api, { method: 'POST', body: JSON.stringify(body), redirect: 'follow' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    return sent.then(function (j) {
+        if (!j.ok) throw new Error(j.error === 'unauthorized' ? 'This link no longer works. Get a fresh one from the Sheet.' : (j.message || j.error || 'Save failed'));
+        return j;
+      });
+  }
+
+  /** Calls a function in the Apps Script (only when the script served this page). */
+  function gasCall(fn, args) {
+    return new Promise(function (resolve, reject) {
+      var runner = google.script.run
+        .withSuccessHandler(resolve)
+        .withFailureHandler(function (e) { reject(new Error((e && e.message) || String(e) || 'Google Apps Script error')); });
+      runner[fn].apply(runner, args);
+    });
+  }
+
+  function checkPayload(j) {
+    if (j.error) { var err = new Error(j.message || j.error); err.code = j.error; throw err; }
+    return j;
+  }
+
+  function fetchPayload(offset) {
+    if (state.cfg.gas) {
+      return gasCall('huddleGet', [state.cfg.key, offset]).then(function (t) { return checkPayload(JSON.parse(t)); });
+    }
+    var api = state.cfg.api;
+    var url = api + (api.indexOf('?') >= 0 ? '&' : '?') +
+      'key=' + encodeURIComponent(state.cfg.key) + '&offset=' + offset + '&t=' + Date.now();
+    return fetch(url, { cache: 'no-store', redirect: 'follow' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (j) {
+        if (j.error) { var err = new Error(j.message || j.error); err.code = j.error; throw err; }
+        return j;
+      });
+  }
+
+  function refresh() {
+    clearTimeout(state.refreshTimer);
+    var offset = state.offset;
+    return fetchPayload(offset).then(function (d) {
+      if (offset !== state.offset) return;
+      state.data = d;
+      state.error = null;
+      state.lastOk = Date.now();
+      if (offset === 0 && !state.cfg.demo) {
+        try { localStorage.setItem(DATA_KEY, JSON.stringify(d)); } catch (e) {}
+      }
+    }).catch(function (err) {
+      state.error = err;
+      if (!state.data && !state.cfg.demo) {
+        try { state.data = JSON.parse(localStorage.getItem(DATA_KEY)); } catch (e) {}
+      }
+    }).then(function () {
+      render();
+      loadWeather();
+      loadSchoolMenu();
+      var mins = (state.data && state.data.settings && state.data.settings.refreshMinutes) || 5;
+      state.refreshTimer = setTimeout(refresh, (state.error ? Math.min(mins, 1) : mins) * 60000);
+    });
+  }
+
+  // ------------------------------------------------------------ weather (Open-Meteo, free, no key)
+
+  var WX = {
+    0: ['☀️', 'Clear'], 1: ['🌤️', 'Mostly clear'], 2: ['⛅', 'Partly cloudy'], 3: ['☁️', 'Cloudy'],
+    45: ['🌫️', 'Fog'], 48: ['🌫️', 'Fog'],
+    51: ['🌦️', 'Drizzle'], 53: ['🌦️', 'Drizzle'], 55: ['🌧️', 'Drizzle'], 56: ['🌧️', 'Freezing drizzle'], 57: ['🌧️', 'Freezing drizzle'],
+    61: ['🌧️', 'Light rain'], 63: ['🌧️', 'Rain'], 65: ['🌧️', 'Heavy rain'], 66: ['🌧️', 'Freezing rain'], 67: ['🌧️', 'Freezing rain'],
+    71: ['🌨️', 'Light snow'], 73: ['🌨️', 'Snow'], 75: ['❄️', 'Heavy snow'], 77: ['🌨️', 'Snow grains'],
+    80: ['🌦️', 'Showers'], 81: ['🌧️', 'Showers'], 82: ['⛈️', 'Heavy showers'], 85: ['🌨️', 'Snow showers'], 86: ['❄️', 'Snow showers'],
+    95: ['⛈️', 'Thunderstorm'], 96: ['⛈️', 'Thunderstorm'], 99: ['⛈️', 'Thunderstorm']
+  };
+  function wxIcon(code, isDay) {
+    var w = WX[code] || ['🌡️', ''];
+    if (isDay === 0 && (code === 0 || code === 1)) return ['🌙', w[1]];
+    return w;
+  }
+
+  function loadWeather() {
+    var loc = state.data && state.data.weather;
+    if (!loc || window.HUDDLE_MODE === 'demo') { state.weather = null; return; } // artifact pages can't reach the weather service
+    var unit = state.data.settings.tempUnit === 'C' ? 'celsius' : 'fahrenheit';
+    var sig = loc.lat + ',' + loc.lon + ',' + unit;
+    if (!state.weather) {
+      try {
+        var saved = JSON.parse(localStorage.getItem(WX_KEY));
+        if (saved && saved.sig === sig) { state.weather = saved; render(); }
+      } catch (e) {}
+    }
+    if (state.weather && state.weather.sig === sig && Date.now() - state.weather.at < 30 * 60000) return;
+    var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + loc.lat + '&longitude=' + loc.lon +
+      '&current=temperature_2m,weather_code,is_day' +
+      '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
+      '&temperature_unit=' + unit + '&timezone=auto&forecast_days=16';
+    fetch(url).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j || !j.daily) return;
+      var daily = {};
+      j.daily.time.forEach(function (t, i) {
+        daily[t] = {
+          code: j.daily.weather_code[i],
+          hi: Math.round(j.daily.temperature_2m_max[i]),
+          lo: Math.round(j.daily.temperature_2m_min[i]),
+          pop: j.daily.precipitation_probability_max ? j.daily.precipitation_probability_max[i] : null
+        };
+      });
+      state.weather = {
+        sig: sig, at: Date.now(), daily: daily,
+        cur: j.current ? { temp: Math.round(j.current.temperature_2m), code: j.current.weather_code, isDay: j.current.is_day } : null
+      };
+      try { localStorage.setItem(WX_KEY, JSON.stringify(state.weather)); } catch (e) {}
+      render();
+    }).catch(function () { /* weather is optional */ });
+  }
+
+  // ------------------------------------------------------------ school menu (MealViewer, fetched by this screen)
+
+  var MV_KEY = 'huddle.menu.v1';
+  var MV_SKIP = '';
+  function normTxt(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); }
+
+  // Main dishes first, then sides; drops sauces/condiments/milk and the "skip items" list.
+  function summarizeMenu(items, skip) {
+    var DROP = /misc|sauce|condiment|milk|beverage|drink|dressing/i;
+    var SIDE = /vegetable|fruit|salad|side|juice/i;
+    var mains = [], sides = [], seen = {};
+    var skipNorm = skip.map(normTxt).filter(function (s) { return s; });
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i] || {};
+      var type = String(it.item_Type || '');
+      var label = String(it.item_Name || '').replace(/\s*\((GF|V|VG|DF|NF|WG)\)/gi, '').replace(/\s+/g, ' ').trim();
+      if (!label) continue;
+      if (/^no school$/i.test(label) || /^no school$/i.test(type)) return 'No school';
+      var k = normTxt(label);
+      if (seen[k] || DROP.test(type)) continue;
+      if (skipNorm.some(function (s) { return k.indexOf(s) >= 0; })) continue;
+      seen[k] = true;
+      (SIDE.test(type) ? sides : mains).push(label);
+    }
+    return mains.join(', ') + (mains.length && sides.length ? ' · ' : '') + sides.join(', ');
+  }
+
+  function parseMealViewer(json, skip) {
+    var out = {};
+    ((json && json.menuSchedules) || []).forEach(function (day) {
+      var k = String((day.dateInformation && day.dateInformation.dateFull) || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) return;
+      var rec = {};
+      (day.menuBlocks || []).forEach(function (block) {
+        var name = String(block.blockName || '').toLowerCase();
+        var field = name.indexOf('breakfast') >= 0 ? 'breakfast' : name.indexOf('lunch') >= 0 ? 'lunch' : '';
+        if (!field) return;
+        var items = [];
+        (((block.cafeteriaLineList || {}).data) || []).forEach(function (line) {
+          (((line.foodItemList || {}).data) || []).forEach(function (it) { items.push(it); });
+        });
+        var text = summarizeMenu(items, skip);
+        if (text) rec[field] = rec[field] ? rec[field] + ' · ' + text : text;
+      });
+      if (/^no school$/i.test(rec.breakfast || '') && !rec.lunch) rec.lunch = 'No school';
+      if (rec.breakfast || rec.lunch) out[k] = rec;
+    });
+    return out;
+  }
+
+  function loadSchoolMenu() {
+    var d = state.data;
+    if (!d || !d.settings || !d.settings.showSchoolMenu || state.cfg.demo) return;
+    var m = String(d.settings.schoolMenuLink || '').match(/mealviewer\.com\/school\/([A-Za-z0-9_\-]+)/i);
+    if (!m) { state.schoolMenu = null; return; }
+    var from = d.range.start, to = d.range.end;
+    var sig = m[1] + ':' + from + ':' + to;
+    if (!state.schoolMenu || state.schoolMenu.sig !== sig) {
+      try {
+        var saved = JSON.parse(localStorage.getItem(MV_KEY));
+        state.schoolMenu = saved && saved.sig === sig ? saved : { sig: sig, days: {}, loading: true };
+      } catch (e) { state.schoolMenu = { sig: sig, days: {}, loading: true }; }
+    }
+    var sm = state.schoolMenu;
+    if (sm.at && Date.now() - sm.at < 6 * 3600000) return;
+    if (sm.busy) return;
+    sm.busy = true;
+    var mdy = function (k) { var p = k.split('-'); return p[1] + '-' + p[2] + '-' + p[0]; };
+    var skip = String(d.settings.schoolMenuSkip == null ? MV_SKIP : d.settings.schoolMenuSkip).split(',').map(function (s) { return s.trim(); });
+    // Plain GET with no extra headers, so the browser doesn't need MealViewer's permission for a preflight.
+    fetch('https://api.mealviewer.com/api/v4/school/' + encodeURIComponent(m[1]) + '/' + mdy(from) + '/' + mdy(to) + '/')
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (j) {
+        if (state.schoolMenu !== sm) return;
+        sm.days = parseMealViewer(j, skip); sm.at = Date.now(); sm.error = ''; sm.loading = false;
+        try { localStorage.setItem(MV_KEY, JSON.stringify({ sig: sm.sig, days: sm.days, at: sm.at })); } catch (e) {}
+      })
+      .catch(function (err) {
+        if (state.schoolMenu !== sm) return;
+        sm.loading = false;
+        if (!sm.at) sm.error = (err && err.message) === 'Failed to fetch' ? 'blocked by the browser' : String((err && err.message) || err);
+      })
+      .then(function () { sm.busy = false; if (state.schoolMenu === sm) render(); });
+  }
+
+  // ------------------------------------------------------------ render
+
+  function render() {
+    var app = $('#app');
+    document.documentElement.classList.toggle('night', isNight());
+    if (!state.cfg) return renderSetup();
+    var d = state.data;
+    if (!d) {
+      if (state.error && state.error.code === 'unauthorized') return renderSetup('This link no longer works. Get a fresh one from the Sheet (🏠 Huddle → Show dashboard link).');
+      if (state.error) return renderSetup('Could not reach your Google Sheet (' + state.error.message + '). Check the link, or try again in a minute.');
+      app.innerHTML = '<div class="splash">Family Huddle</div>';
+      return;
+    }
+    document.title = d.title || 'Family Huddle';
+    var tk = todayKey();
+    var cards = cardsHtml(d);
+    app.className = cards ? '' : 'no-cards';
+    app.innerHTML = headerHtml(d) + weekHtml(d, tk) + cards + statusHtml(d);
+    state.renderedKey = tk;
+    tickClock();
+    fitEvents();
+    if (!state.scrolledToToday && window.matchMedia('(max-width: 820px)').matches) {
+      state.scrolledToToday = true;
+      var t = $('.day.today');
+      if (t && t.getBoundingClientRect().top > window.innerHeight * 0.6) t.scrollIntoView({ block: 'start' });
+    }
+  }
+
+  function headerHtml(d) {
+    var legend = d.people.map(function (p) {
+      return '<span class="chip" style="--c:' + esc(safeColor(p.color)) + '">' +
+        (p.emoji ? '<span>' + esc(p.emoji) + '</span>' : '<i></i>') + esc(p.name) + '</span>';
+    }).join('');
+    return '<header class="top">' +
+      '<div class="brand"><h1>' + esc(d.title || 'Family Huddle') + '</h1>' +
+      '<div class="week-nav">' +
+      '<button class="nav" data-act="prev" aria-label="Previous week">‹</button>' +
+      '<span class="range">' + esc(rangeLabel(d)) + '</span>' +
+      '<button class="nav" data-act="next" aria-label="Next week">›</button>' +
+      (state.offset ? '<button class="pill" data-act="today">This week</button>' : '') +
+      '<button class="pill plan-btn" data-act="plan">✏️<span> Plan week</span></button>' +
+      '</div></div>' +
+      '<div class="legend">' + legend + '</div>' +
+      '<div class="now">' + nowWeatherHtml() +
+      '<div class="clock"><div class="time" id="clock-time"></div><div class="date" id="clock-date"></div></div>' +
+      '</div></header>';
+  }
+
+  function rangeLabel(d) {
+    var a = parseKey(d.range.start), b = parseKey(d.range.end);
+    var dates = MON[a.getMonth()] + ' ' + a.getDate() + ' – ' + (a.getMonth() === b.getMonth() ? '' : MON[b.getMonth()] + ' ') + b.getDate();
+    var o = state.offset;
+    var name = d.range.rolling
+      ? (o === 0 ? 'Next 7 days' : '')
+      : (o === 0 ? 'This week' : o === 1 ? 'Next week' : o === -1 ? 'Last week' : '');
+    return name ? name + ' · ' + dates : dates;
+  }
+
+  function nowWeatherHtml() {
+    var w = state.weather;
+    if (!w || !w.cur) return '';
+    var today = w.daily[todayKey()];
+    var ic = wxIcon(w.cur.code, w.cur.isDay);
+    return '<div class="wx-now"><span class="wx-icon" title="' + esc(ic[1]) + '">' + ic[0] + '</span>' +
+      '<div><div class="wx-temp">' + w.cur.temp + '°</div>' +
+      (today ? '<div class="wx-sub">H ' + today.hi + '° · L ' + today.lo + '°' + (today.pop >= 30 ? ' · 💧' + today.pop + '%' : '') + '</div>' : '') +
+      '</div></div>';
+  }
+
+  function weekHtml(d, tk) {
+    var cols = d.days.map(function (x) { return x.date === tk ? '1.35fr' : '1fr'; }).join(' ');
+    var anyPast = d.days.some(function (x) { return x.date < tk; });
+    return '<main class="week' + (state.showPast ? ' with-past' : '') + '" style="--cols:' + cols + '">' +
+      (anyPast && !state.showPast ? '<button class="show-past" data-act="show-past">Show earlier days ›</button>' : '') +
+      d.days.map(function (day, i) { return dayHtml(day, i, tk); }).join('') + '</main>';
+  }
+
+  function dayHtml(day, i, tk) {
+    var dt = parseKey(day.date);
+    var rel = day.date === tk ? 'today' : day.date < tk ? 'past' : 'future';
+    var w = state.weather && state.weather.daily[day.date];
+    var wx = w ? '<div class="day-wx"><span class="wx-i">' + wxIcon(w.code)[0] + '</span>' + w.hi + '°<small> / ' + w.lo + '°</small></div>' : '';
+    return '<article class="day ' + rel + '" data-day="' + i + '">' +
+      '<header class="day-h"><div><div class="day-name">' + DOW[dt.getDay()].slice(0, 3) +
+      (rel === 'today' ? '<span class="today-badge">TODAY</span>' : '') + '</div>' +
+      '<div class="day-num">' + dt.getDate() + '</div></div>' + wx + '</header>' +
+      (dayLayout() === 'classic' ? dayClassicHtml(day, i, rel) : dayFlowHtml(day, i, rel)) +
+      '</article>';
+  }
+
+  /** "flow" (lunch mid-column, dinner/theme at bottom), "compact" (same order, packed at the top) or "classic" (theme on top, meals at the bottom). */
+  function dayLayout() {
+    var q = new URLSearchParams(location.search).get('layout');
+    var s = state.data && state.data.settings && state.data.settings.dayLayout;
+    var v = String(q || s || 'classic').toLowerCase();
+    return v.indexOf('flow') === 0 ? 'flow' : v.indexOf('compact') === 0 ? 'compact' : 'classic';
+  }
+
+  /** Lunch shows Mon–Fri and dinner every day; an empty one shows "TBD" so it's easy to spot what still needs planning. */
+  function mealPlan(day) {
+    var dow = parseKey(day.date).getDay();
+    return {
+      lunch: day.lunch || (dow >= 1 && dow <= 5 ? null : ''),   // null = TBD, '' = hide
+      dinner: day.dinner || null
+    };
+  }
+  function mealText(v) {
+    return v === null ? '<span class="tbd">TBD</span>' : esc(v);
+  }
+
+  function dayClassicHtml(day, i, rel) {
+    var evs = day.events.map(function (e, j) { return evHtml(e, i, j, rel); }).join('');
+    var m = mealPlan(day);
+    var ed = function (f) { return ' data-edit="' + f + '" data-date="' + day.date + '"'; };
+    var footer = (m.lunch !== '' ? '<div class="meal"' + ed('lunch') + '><span>🥪</span><span><b>Lunch</b>' + mealText(m.lunch) + '</span></div>' : '') +
+      '<div class="meal"' + ed('dinner') + '><span>🍽️</span><span><b>Dinner</b>' + mealText(m.dinner) + '</span></div>' +
+      (day.theme ? '<div class="theme-bottom"' + ed('theme') + '>' + esc(day.theme) + '</div>' : '');
+    return '<div class="classic">' +
+      (day.note ? '<div class="day-note">' + esc(day.note) + '</div>' : '') +
+      '<ul class="events">' + (evs || '<li class="empty">Nothing on the calendar</li>') + '</ul>' +
+      '<div class="meals">' + footer + '</div>' +
+      '</div>';
+  }
+
+  /** Minute of the day an event belongs to: all-day items go first. */
+  function slotMinutes(e) {
+    if (e.allDay) return -1;
+    if (e.part && e.part[0] > 1 && e.part[0] < e.part[1]) return -1;          // middle of a multi-day event
+    var t = new Date(e.part && e.part[1] > 1 && e.part[0] === e.part[1] ? e.end : e.start); // last day: "until …"
+    return t.getHours() * 60 + t.getMinutes();
+  }
+
+  /** The day in the order you live it: morning → lunch → afternoon → dinner → evening → theme night. */
+  function dayFlowHtml(day, i, rel) {
+    var st = state.data.settings || {};
+    var lunchAt = parseClock(st.lunchTime); if (lunchAt == null) lunchAt = 12 * 60;
+    var dinnerAt = parseClock(st.dinnerTime); if (dinnerAt == null) dinnerAt = 17 * 60 + 30;
+    var zones = { morning: [], afternoon: [], evening: [] };
+    day.events.forEach(function (e, j) {
+      var m = slotMinutes(e);
+      zones[m < lunchAt ? 'morning' : m < dinnerAt ? 'afternoon' : 'evening'].push(evHtml(e, i, j, rel));
+    });
+    if (!day.events.length) zones.morning.push('<li class="empty">Nothing on the calendar</li>');
+    var list = function (name) { return '<ul class="events ' + name + '">' + zones[name].join('') + '</ul>'; };
+    var slot = function (icon, label, value) {
+      return '<div class="slot meal" data-edit="' + label.toLowerCase() + '" data-date="' + day.date + '"><span class="slot-i">' + icon + '</span><span><b>' + label + '</b>' + mealText(value) + '</span></div>';
+    };
+    var m = mealPlan(day);
+    return '<div class="flow' + (dayLayout() === 'compact' ? ' compact' : '') + '">' +
+      (day.note ? '<div class="day-note">' + esc(day.note) + '</div>' : '') +
+      list('morning') +
+      (m.lunch !== '' ? slot('🥪', 'Lunch', m.lunch) : '') +
+      list('afternoon') +
+      slot('🍽️', 'Dinner', m.dinner) +
+      (zones.evening.length ? list('evening') : '') +
+      (day.theme ? '<div class="slot theme" data-edit="theme" data-date="' + day.date + '">' + esc(day.theme) + '</div>' : '') +
+      '</div>';
+  }
+
+  function evHtml(e, di, ei, rel) {
+    var ppl = peopleFor(e.who);
+    var c = safeColor(ppl[0].color);
+    var marks = ppl.map(function (p) {
+      return p.emoji ? '<span class="emo">' + esc(p.emoji) + '</span>'
+        : '<span class="dot" style="background:' + esc(safeColor(p.color)) + '"></span>';
+    }).join('');
+    var now = Date.now(), cls = 'ev';
+    if (e.allDay) cls += ' allday';
+    else if (rel === 'today' && e.end <= now) cls += ' done';
+    else if (rel === 'today' && e.start <= now && now < e.end) cls += ' now';
+    var t = timeLabel(e);
+    return '<li class="' + cls + '" data-ev="' + di + '.' + ei + '" style="--c:' + esc(c) + ';--tint:' + rgba(c, 0.12) + ';--tint-strong:' + rgba(c, 0.24) + '">' +
+      '<span class="marks">' + marks + '</span><span class="ev-body">' +
+      (t || cls.indexOf(' now') > 0 ? '<span class="ev-time">' + esc(t) + (cls.indexOf(' now') > 0 ? '<span class="now-tag">NOW</span>' : '') + '</span>' : '') +
+      '<span class="ev-title">' + esc(e.title) + '</span></span></li>';
+  }
+
+  function cardsHtml(d) {
+    var cards = [];
+    if (d.settings.showSchoolMenu) cards.push(menuCard(d));
+    cards.push(notesCard(d));
+    if (d.rules && d.rules.length) cards.push(rulesCard(d));
+    return '<section class="cards cards-' + cards.length + '">' + cards.join('') + '</section>';
+  }
+
+  // School menu for one day: typed in the School Menu tab wins, otherwise what MealViewer sent.
+  function menuFor(k) {
+    var d = state.data || {};
+    var typed = null;
+    (d.days || []).forEach(function (x) { if (x.date === k && x.menu) typed = x.menu; });
+    (d.menuAhead || []).forEach(function (x) { if (!typed && x.date === k) typed = x; });
+    var auto = state.schoolMenu && state.schoolMenu.days && state.schoolMenu.days[k];
+    if (!typed && !auto) return null;
+    typed = typed || {}; auto = auto || {};
+    return { breakfast: typed.breakfast || auto.breakfast || '', lunch: typed.lunch || auto.lunch || '' };
+  }
+
+  function menuCard(d) {
+    var tk = todayKey();
+    var link = d.settings.schoolMenuLink && /^https?:\/\//i.test(d.settings.schoolMenuLink)
+      ? '<a class="card-link" href="' + esc(d.settings.schoolMenuLink) + '" target="_blank" rel="noopener">Full menu ›</a>' : '';
+    var rows = (d.days || []).filter(function (x) { var w = parseKey(x.date).getDay(); return w >= 1 && w <= 5; }).map(function (x) {
+      var m = menuFor(x.date);
+      var cls = x.date === tk ? 'today' : x.date < tk ? 'past' : '';
+      return '<li class="' + cls + '"><span class="dw">' + DOW[parseKey(x.date).getDay()].slice(0, 3) + '</span><p>' + esc(m && m.lunch ? m.lunch : '—') + '</p></li>';
+    });
+    var any = (d.days || []).some(function (x) { var m = menuFor(x.date); return m && m.lunch; });
+    var sm = state.schoolMenu;
+    var body = rows.length && any
+      ? '<ul class="menu-week">' + rows.join('') + '</ul>'
+      : '<p class="muted">' + (sm && sm.error ? 'Couldn\'t load the menu from MealViewer (' + esc(sm.error) + '). You can type it in the School Menu tab.' :
+          sm && sm.loading ? 'Loading this week\'s menu…' : 'No menu for this week yet.') + '</p>';
+    return '<section class="card menu-card"><h2>🏫 School lunch' + link + '</h2>' + body + '</section>';
+  }
+
+  function notesCard(d) {
+    var items = (d.notes || []).map(function (n) {
+      var dots = (n.who && n.who.length ? peopleFor(n.who) : []).map(function (p) {
+        return '<span class="dot" style="background:' + esc(safeColor(p.color)) + '"></span>';
+      }).join('');
+      return '<li>' + (dots ? '<span class="dots">' + dots + '</span>' : '<span class="dots">📌</span>') + '<span>' + esc(n.text) + '</span></li>';
+    }).join('');
+    return '<section class="card notes-card"><h2>📣 Notes<button class="card-link linkish" data-act="add-note">+ Add note</button></h2>' +
+      (items ? '<ul class="notes">' + items + '</ul>' : '<p class="muted">Nothing here. Add notes in the Notes tab.</p>') + '</section>';
+  }
+
+  function rulesCard(d) {
+    var n = d.rules.length, i = state.ruleIdx % n;
+    return '<section class="card rules-card" data-act="rules"><h2>🤝 Family rules <span class="sub">' + (i + 1) + ' of ' + n + '</span>' +
+      '<span class="card-link">See all ›</span></h2><div class="rule" id="rule">' + ruleHtml(d.rules[i]) + '</div></section>';
+  }
+  function ruleHtml(r) {
+    return '<div><span class="tag no">We will not</span><p>' + esc(r.not) + '</p></div>' +
+      '<div><span class="tag yes">We will</span><p>' + esc(r.will) + '</p></div>';
+  }
+
+  function statusHtml(d) {
+    var bits = [];
+    if (state.cfg.demo) bits.push('Demo data');
+    else if (state.lastOk) bits.push('Updated ' + fmtTime(state.lastOk));
+    else if (d.generated) bits.push('Last saved ' + fmtTime(d.generated));
+    var warn = [];
+    if (state.error) warn.push(state.error.code === 'unauthorized' ? 'Link expired: get a new one from the Sheet' : 'Offline: showing last saved data');
+    (d.warnings || []).forEach(function (w) { warn.push(w); });
+    var edit = d.settings.sheetUrl ? '<a href="' + esc(d.settings.sheetUrl) + '" target="_blank" rel="noopener">📄 Open Sheet</a>' : '';
+    return '<footer class="status"><span>' + esc(bits.join(' · ')) +
+      (warn.length ? ' · <span class="warn">⚠️ ' + esc(warn.join(' · ')) + '</span>' : '') + '</span>' + edit + '</footer>';
+  }
+
+  /** Hide events that don't fit in a day column and show "+N more" instead. */
+  function fitEvents() {
+    $$('.week .events').forEach(function (ul) {
+      $$('.more', ul).forEach(function (x) { x.remove(); });
+      var items = $$('.ev', ul);
+      items.forEach(function (li) { li.hidden = false; });
+      if (getComputedStyle(ul).overflowY !== 'hidden' || ul.scrollHeight <= ul.clientHeight + 2) return;
+      var more = document.createElement('li');
+      more.className = 'more';
+      ul.appendChild(more);
+      var hidden = 0;
+      for (var k = items.length - 1; k >= 0 && ul.scrollHeight > ul.clientHeight + 2; k--) {
+        items[k].hidden = true;
+        hidden++;
+        more.textContent = '+' + hidden + ' more';
+      }
+    });
+  }
+
+  function tickClock() {
+    var now = new Date();
+    var t = $('#clock-time'), dt = $('#clock-date');
+    if (t) t.innerHTML = fmtTime(now.getTime(), false).replace(/^(\d+)$/, '$1:00') + '<small>' + (now.getHours() < 12 ? 'AM' : 'PM') + '</small>';
+    if (dt) dt.textContent = DOW[now.getDay()] + ', ' + MONTH[now.getMonth()] + ' ' + now.getDate();
+  }
+
+  // ------------------------------------------------------------ setup screen
+
+  function renderSetup(msg) {
+    $('#app').className = '';
+    $('#app').innerHTML = '<div class="setup"><div class="setup-card">' +
+      '<h1>Family Huddle</h1>' +
+      (msg ? '<p class="warn">' + esc(msg) + '</p>' : '<p>This screen isn\'t connected to your Google Sheet yet.</p>') +
+      '<ol><li>In your Family Huddle Google Sheet, choose <b>🏠 Huddle → Show dashboard link</b>.</li>' +
+      '<li>Open that link on this device, or paste it here:</li></ol>' +
+      '<form id="connect"><input id="link" placeholder="Paste your dashboard link" autocomplete="off" autocapitalize="off" spellcheck="false">' +
+      '<button type="submit">Connect</button></form>' +
+      (DIAG ? '<p style="opacity:.5;font-size:12px;margin-top:14px">' + esc(DIAG) + '</p>' : '') +
+      '</div></div>';
+  }
+
+  // ------------------------------------------------------------ popups
+
+  function openModal(html, cls) {
+    var m = $('#modal');
+    m.innerHTML = '<div class="modal-bg" data-act="close"></div><div class="modal ' + (cls || '') + '" role="dialog" aria-modal="true">' + html +
+      '<button class="modal-x" data-act="close" aria-label="Close">✕</button></div>';
+    m.hidden = false;
+  }
+  function closeModal() { var m = $('#modal'); m.hidden = true; m.innerHTML = ''; }
+
+  function chipsFor(names) {
+    return peopleFor(names).map(function (p) {
+      return '<span class="chip" style="--c:' + esc(safeColor(p.color)) + '">' + (p.emoji ? esc(p.emoji) : '<i></i>') + esc(p.name) + '</span>';
+    }).join('');
+  }
+
+  function showEvent(di, ei) {
+    var e = state.data.days[di].events[ei];
+    openModal('<h3>' + esc(e.title) + '</h3>' +
+      '<div class="meta">' + esc(longTime(e)) + '</div>' +
+      '<div class="who">' + chipsFor(e.who) + '</div>' +
+      (e.location ? '<div>📍 ' + esc(e.location) + '</div>' : '') +
+      (e.description ? '<div class="desc">' + esc(e.description) + '</div>' : '') +
+      (e.calendar ? '<div class="section-label">Calendar: ' + esc(e.calendar) + '</div>' : ''));
+  }
+
+  function showDay(di) {
+    var day = state.data.days[di];
+    var dt = parseKey(day.date);
+    var dm = state.data.settings.showSchoolMenu ? menuFor(day.date) : null;
+    var menu = dm
+      ? '<div class="section-label">School menu</div><div>🥣 <b>Breakfast:</b> ' + esc(dm.breakfast || '—') + '</div><div>🍎 <b>Lunch:</b> ' + esc(dm.lunch || '—') + '</div>' : '';
+    openModal('<h3>' + DOW[dt.getDay()] + ', ' + MONTH[dt.getMonth()] + ' ' + dt.getDate() + '</h3>' +
+      '<div class="section-label">The day</div>' +
+      dayFlowHtml(day, di, day.date === todayKey() ? 'today' : '') + menu);
+  }
+
+  function showRules() {
+    var rows = state.data.rules.map(function (r) {
+      return '<tr><td>' + esc(r.not) + '</td><td>' + esc(r.will) + '</td></tr>';
+    }).join('');
+    openModal('<h3>🤝 Family rules</h3><table class="rules-table"><thead><tr><th><span class="tag no">We will not</span></th>' +
+      '<th><span class="tag yes">We will</span></th></tr></thead><tbody>' + rows + '</tbody></table>');
+  }
+
+  // ------------------------------------------------------------ editing (saves to the Google Sheet)
+
+  var RECENT_KEY = 'huddle.recentMeals.v1';
+  var planner = { offset: 0, data: null };
+
+  function rememberMeals(list) {
+    var recent = [];
+    try { recent = JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch (e) {}
+    list.forEach(function (m) {
+      m = String(m || '').trim();
+      if (!m || /^tbd$/i.test(m)) return;
+      recent = recent.filter(function (x) { return x.toLowerCase() !== m.toLowerCase(); });
+      recent.unshift(m);
+    });
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent.slice(0, 60))); } catch (e) {}
+  }
+  /** Suggestions while typing: meals already planned this week plus ones you've typed before. */
+  function mealDatalist() {
+    var seen = {}, out = [];
+    var add = function (m) { m = String(m || '').trim(); if (m && !seen[m.toLowerCase()]) { seen[m.toLowerCase()] = 1; out.push(m); } };
+    [state.data, planner.data].forEach(function (d) { (d && d.days || []).forEach(function (x) { add(x.lunch); add(x.dinner); }); });
+    try { (JSON.parse(localStorage.getItem(RECENT_KEY)) || []).forEach(add); } catch (e) {}
+    return '<datalist id="meal-list">' + out.map(function (m) { return '<option value="' + esc(m) + '">'; }).join('') + '</datalist>';
+  }
+
+  function longDate(k) { var d = parseKey(k); return DOW[d.getDay()] + ', ' + MONTH[d.getMonth()] + ' ' + d.getDate(); }
+  function themeHint(day) {
+    return 'Leave blank for the usual' + (day.usualTheme ? ' (' + day.usualTheme + ')' : ' theme') + '. Type - for none.';
+  }
+
+  // ---- tap a meal or theme to edit just that one
+  function openQuickEdit(date, field) {
+    var day = state.data.days.filter(function (x) { return x.date === date; })[0];
+    if (!day) return;
+    var label = field === 'theme' ? 'Theme night' : field === 'lunch' ? 'Lunch' : 'Dinner';
+    var icon = field === 'theme' ? '🎉' : field === 'lunch' ? '🥪' : '🍽️';
+    var value = field === 'theme' ? (day.themeOverride || '') : (day[field] || '');
+    var ph = field === 'theme' ? (day.usualTheme || 'No theme') : 'TBD';
+    openModal('<h3>' + icon + ' ' + label + '</h3><div class="meta">' + esc(longDate(date)) + '</div>' +
+      '<form class="edit-form quick-form" data-date="' + date + '" data-field="' + field + '">' +
+      '<input class="big-input" name="v" value="' + esc(value) + '" placeholder="' + esc(ph) + '" maxlength="200" autocomplete="off"' +
+      (field === 'theme' ? '' : ' list="meal-list"') + '>' +
+      (field === 'theme' ? '<p class="hint">' + esc(themeHint(day)) + '</p>' : '') +
+      mealDatalist() +
+      '<div class="form-actions"><button type="submit" class="btn">Save</button>' +
+      (value ? '<button type="button" class="btn ghost" data-act="quick-clear">Clear</button>' : '') +
+      '<button type="button" class="btn ghost" data-act="close">Cancel</button></div>' +
+      '<p class="form-status" aria-live="polite"></p></form>', 'form-modal');
+    var inp = $('#modal input[name=v]');
+    if (inp) { inp.focus(); inp.select(); }
+  }
+
+  // ---- plan a whole week at once
+  function openPlanner(offset) {
+    planner.offset = offset;
+    planner.data = null;
+    openModal('<h3>✏️ Plan the week</h3><div class="meta">Loading…</div>', 'form-modal wide');
+    var p = offset === state.offset && state.data ? Promise.resolve(state.data) : fetchPayload(offset);
+    p.then(function (d) {
+      if (planner.offset !== offset) return;
+      planner.data = d;
+      renderPlanner();
+    }).catch(function (err) {
+      openModal('<h3>✏️ Plan the week</h3><p class="warn">Couldn\'t load that week (' + esc(err.message) + ').</p>', 'form-modal wide');
+    });
+  }
+
+  function renderPlanner() {
+    var d = planner.data;
+    var a = parseKey(d.range.start), b = parseKey(d.range.end);
+    var o = planner.offset;
+    var name = o === 0 ? 'This week' : o === 1 ? 'Next week' : o === -1 ? 'Last week' : '';
+    var rows = d.days.map(function (day) {
+      var dt = parseKey(day.date), dow = dt.getDay();
+      var weekday = dow >= 1 && dow <= 5;
+      var input = function (field, label, value, ph, list) {
+        return '<label class="pf pf-' + field + '"><span>' + label + '</span><input name="' + field + '" value="' + esc(value) +
+          '" placeholder="' + esc(ph) + '" maxlength="200" autocomplete="off"' + (list ? ' list="meal-list"' : '') +
+          ' data-orig="' + esc(value) + '"></label>';
+      };
+      return '<div class="plan-row' + (day.date === todayKey() ? ' is-today' : '') + '" data-date="' + day.date + '">' +
+        '<div class="plan-day"><b>' + DOW[dow].slice(0, 3) + '</b><span>' + MON[dt.getMonth()] + ' ' + dt.getDate() + '</span></div>' +
+        input('lunch', '🥪 Lunch', day.lunch || '', weekday ? 'TBD' : 'Optional', true) +
+        input('dinner', '🍽️ Dinner', day.dinner || '', 'TBD', true) +
+        input('theme', '🎉 Theme night', day.themeOverride || '', day.usualTheme || 'None', false) +
+        '</div>';
+    }).join('');
+    openModal('<h3>✏️ Plan the week</h3>' +
+      '<div class="plan-nav"><button type="button" class="nav" data-act="plan-prev" aria-label="Previous week">‹</button>' +
+      '<b>' + esc((name ? name + ' · ' : '') + MON[a.getMonth()] + ' ' + a.getDate() + ' – ' + (a.getMonth() === b.getMonth() ? '' : MON[b.getMonth()] + ' ') + b.getDate()) + '</b>' +
+      '<button type="button" class="nav" data-act="plan-next" aria-label="Next week">›</button></div>' +
+      '<form class="edit-form plan-form">' + rows + mealDatalist() +
+      '<p class="hint">Theme night: leave blank for the usual one, or type - for none that day.</p>' +
+      '<div class="form-actions sticky"><button type="submit" class="btn">Save week</button>' +
+      '<button type="button" class="btn ghost" data-act="close">Cancel</button>' +
+      '<span class="form-status" aria-live="polite"></span></div></form>', 'form-modal wide');
+  }
+
+  function plannerDirty() {
+    return $$('#modal .plan-form input').some(function (i) { return i.value.trim() !== (i.getAttribute('data-orig') || '').trim(); });
+  }
+
+  /** Unsaved planner changes: the first close/switch tap warns in the form, a second tap within 6 s goes ahead.
+      (Built into the page because browser confirm() pop-ups are blocked in some viewers.) */
+  var discardArmedAt = 0;
+  function okToDiscard() {
+    if (!($('#modal .plan-form') && plannerDirty())) return true;
+    if (Date.now() - discardArmedAt < 6000) { discardArmedAt = 0; return true; }
+    discardArmedAt = Date.now();
+    var st = $('#modal .plan-form .form-status');
+    if (st) { st.textContent = 'You have unsaved changes. Tap again to discard them, or tap Save week.'; st.classList.add('warn'); }
+    return false;
+  }
+
+  // ---- add a note
+  function openAddNote() {
+    var opts = state.data.people.filter(function (p) { return !isAllName(p.name); })
+      .map(function (p) { return '<option value="' + esc(p.name) + '">' + esc(p.name) + '</option>'; }).join('');
+    openModal('<h3>📣 Add a note</h3>' +
+      '<form class="edit-form note-form">' +
+      '<textarea class="big-input" name="text" rows="3" maxlength="300" placeholder="What should everyone know?"></textarea>' +
+      '<div class="pf-row"><label class="pf"><span>For</span><select name="who"><option value="">Everyone</option>' + opts + '</select></label>' +
+      '<label class="pf"><span>Show until</span><select name="until">' +
+      '<option value="0">End of today</option><option value="1">Tomorrow</option><option value="7" selected>1 week</option>' +
+      '<option value="14">2 weeks</option><option value="">Until I remove it</option></select></label></div>' +
+      '<div class="form-actions"><button type="submit" class="btn">Add note</button>' +
+      '<button type="button" class="btn ghost" data-act="close">Cancel</button></div>' +
+      '<p class="hint">To change or remove notes later, use the Notes tab in the Sheet.</p>' +
+      '<p class="form-status" aria-live="polite"></p></form>', 'form-modal');
+    var t = $('#modal textarea');
+    if (t) t.focus();
+  }
+
+  function setBusy(form, msg, isError) {
+    var st = $('.form-status', form);
+    if (st) { st.textContent = msg || ''; st.classList.toggle('warn', !!isError); }
+    $$('button', form).forEach(function (b) { b.disabled = !!msg && !isError; });
+  }
+
+  function afterSave(msg) {
+    closeModal();
+    toast(msg || 'Saved ✓');
+    refresh();
+  }
+
+  function submitEdit(form) {
+    if (form.classList.contains('quick-form')) {
+      var field = form.getAttribute('data-field');
+      var v = form.elements.v.value.trim();
+      var entry = { date: form.getAttribute('data-date') };
+      entry[field] = v;
+      if (field !== 'theme') rememberMeals([v]);
+      setBusy(form, 'Saving…');
+      return postAction({ action: 'saveDays', days: [entry] }).then(function () { afterSave(); })
+        .catch(function (err) { setBusy(form, 'Not saved: ' + err.message, true); });
+    }
+    if (form.classList.contains('plan-form')) {
+      var days = [];
+      $$('.plan-row', form).forEach(function (row) {
+        var entry = { date: row.getAttribute('data-date') }, changed = false;
+        $$('input', row).forEach(function (i) {
+          if (i.value.trim() !== (i.getAttribute('data-orig') || '').trim()) { entry[i.name] = i.value.trim(); changed = true; }
+        });
+        if (changed) days.push(entry);
+      });
+      if (!days.length) { closeModal(); return; }
+      rememberMeals($$('input[name=lunch], input[name=dinner]', form).map(function (i) { return i.value; }));
+      setBusy(form, 'Saving…');
+      return postAction({ action: 'saveDays', days: days }).then(function () {
+        afterSave('Saved ' + days.length + ' day' + (days.length > 1 ? 's' : '') + ' ✓');
+      }).catch(function (err) { setBusy(form, 'Not saved: ' + err.message, true); });
+    }
+    if (form.classList.contains('note-form')) {
+      var text = form.elements.text.value.trim();
+      if (!text) { setBusy(form, 'Type a note first.', true); return; }
+      var n = form.elements.until.value;
+      setBusy(form, 'Saving…');
+      return postAction({ action: 'addNote', note: { text: text, who: form.elements.who.value, until: n === '' ? '' : addDays(todayKey(), +n) } })
+        .then(function () { afterSave('Note added ✓'); })
+        .catch(function (err) { setBusy(form, 'Not saved: ' + err.message, true); });
+    }
+  }
+
+  function toast(msg) {
+    var t = document.createElement('div');
+    t.className = 'toast';
+    t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(function () { t.classList.add('show'); }, 10);
+    setTimeout(function () { t.classList.remove('show'); setTimeout(function () { t.remove(); }, 400); }, 2200);
+  }
+
+  // ------------------------------------------------------------ events
+
+  function goOffset(o) {
+    state.offset = o;
+    state.showPast = o !== 0;
+    var range = $('.range');
+    if (range) range.textContent = 'Loading…';
+    refresh();
+  }
+
+  document.addEventListener('click', function (ev) {
+    var t = ev.target;
+    var act = t.closest('[data-act]');
+    var a = act && act.getAttribute('data-act');
+    if (a === 'close') {
+      if (!okToDiscard()) return;
+      return closeModal();
+    }
+    if (a === 'plan') return openPlanner(state.offset);
+    if (a === 'plan-prev' || a === 'plan-next') {
+      if (!okToDiscard()) return;
+      return openPlanner(planner.offset + (a === 'plan-next' ? 1 : -1));
+    }
+    if (a === 'add-note') return openAddNote();
+    if (a === 'quick-clear') {
+      var qf = $('#modal .quick-form');
+      if (qf) { qf.elements.v.value = ''; submitEdit(qf); }
+      return;
+    }
+    var edit = t.closest('[data-edit]');
+    if (edit && state.data) return openQuickEdit(edit.getAttribute('data-date'), edit.getAttribute('data-edit'));
+    if (a === 'prev') return goOffset(state.offset - 1);
+    if (a === 'next') return goOffset(state.offset + 1);
+    if (a === 'today') return goOffset(0);
+    if (a === 'rules') return showRules();
+    if (a === 'show-past') { state.showPast = true; return render(); }
+    var e = t.closest('[data-ev]');
+    if (e) {
+      var p = e.getAttribute('data-ev').split('.');
+      return showEvent(+p[0], +p[1]);
+    }
+    if (t.closest('a')) return;
+    var day = t.closest('.week [data-day]');
+    if (day) return showDay(+day.getAttribute('data-day'));
+  });
+
+  document.addEventListener('submit', function (ev) {
+    if (ev.target.classList.contains('edit-form')) { ev.preventDefault(); submitEdit(ev.target); return; }
+    if (ev.target.id !== 'connect') return;
+    ev.preventDefault();
+    var raw = $('#link').value.trim();
+    var cfg = null;
+    try { cfg = readHashConfig(new URL(raw).hash); } catch (e) { cfg = readHashConfig(raw); }
+    if (!cfg) cfg = readViewLink(raw);
+    if (!cfg) { renderSetup('That doesn\'t look like a dashboard link. Copy it from the Settings tab, "Dashboard link" row. It ends in /exec?view= and a long key.'); return; }
+    try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch (e) {}
+    state.cfg = cfg;
+    history.replaceState(null, '', location.pathname + '#api=' + encodeURIComponent(cfg.api) + '&key=' + encodeURIComponent(cfg.key));
+    refresh();
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (!okToDiscard()) return;
+    closeModal();
+  });
+  ['pointerdown', 'keydown', 'touchstart'].forEach(function (n) {
+    document.addEventListener(n, function () { state.lastTouch = Date.now(); }, { passive: true });
+  });
+
+  window.addEventListener('hashchange', function () {
+    var c = readHashConfig(location.hash);
+    if (c) { state.cfg = c; try { localStorage.setItem(CFG_KEY, JSON.stringify(c)); } catch (e) {} refresh(); }
+  });
+
+  var resizeT;
+  window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(fitEvents, 150); });
+
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && state.cfg && Date.now() - state.lastOk > 60000) refresh();
+  });
+
+  // ------------------------------------------------------------ timers
+
+  setInterval(function () {
+    tickClock();
+  }, 1000);
+
+  // every 30 seconds: day rollover, night mode, "now" highlights, idle reset
+  setInterval(function () {
+    if (!state.data) return;
+    var idleFor = Date.now() - state.lastTouch;
+    var idle = idleFor > IDLE_MS;
+    // popups close after 2 idle minutes; an open editor gets 10 (and never loses unsaved typing)
+    var editing = !!$('#modal .edit-form');
+    if (!$('#modal').hidden && (editing ? idleFor > 5 * IDLE_MS && !($('#modal .plan-form') && plannerDirty()) : idle)) closeModal();
+    if (editing) return;
+    if (idle && state.offset !== 0) { goOffset(0); return; }
+    if (idle && state.showPast && state.offset === 0) state.showPast = false;
+    if (state.renderedKey !== todayKey()) { refresh(); return; }
+    render();
+  }, 30000);
+
+  setInterval(function () {
+    var d = state.data;
+    if (!d || !d.rules || d.rules.length < 2) return;
+    var el = $('#rule');
+    if (!el) return;
+    el.classList.add('fade');
+    setTimeout(function () {
+      state.ruleIdx = (state.ruleIdx + 1) % d.rules.length;
+      var box = $('#rule');
+      if (!box) return;
+      box.innerHTML = ruleHtml(d.rules[state.ruleIdx]);
+      var sub = $('.rules-card .sub');
+      if (sub) sub.textContent = (state.ruleIdx + 1) + ' of ' + d.rules.length;
+      box.classList.remove('fade');
+    }, 500);
+  }, RULE_MS);
+
+  // ------------------------------------------------------------ start
+
+  state.cfg = readConfig();
+  if (state.cfg && !state.cfg.demo) {
+    try { state.data = JSON.parse(localStorage.getItem(DATA_KEY)); } catch (e) {}
+  }
+  var viaScript = !state.cfg && window.google && google.script && google.script.run && google.script.url;
+  if (!viaScript) render();
+  if (state.cfg) refresh();
+  // Served by the Apps Script but its config line didn't arrive: read the key from the page's own link (…/exec?view=KEY).
+  else if (viaScript) {
+    google.script.url.getLocation(function (loc) {
+      var k = loc && loc.parameter && loc.parameter.view;
+      if (!k) { render(); return; }
+      state.cfg = { gas: true, key: String(k) };
+      try { state.data = JSON.parse(localStorage.getItem(DATA_KEY)); } catch (e) {}
+      render();
+      refresh();
+    });
+  }
+})();
+
+</script>
+</body>
+</html>
