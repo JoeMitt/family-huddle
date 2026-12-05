@@ -124,6 +124,9 @@ function getPayloadText_(settings, key, offsetParam, fresh) {
 // Saves edits made on the dashboard ("Plan the week", tap-to-edit meals, "+ Add note").
 // Body: { key, action: 'saveDays', days: [{date, lunch?, dinner?, theme?}] }
 //    or { key, action: 'addNote', note: {text, who, until} }
+//    or { key, action: 'addEvent', event: {cal, title, date, endDate?, allDay, start?, end?, location?, description?} }
+//    or { key, action: 'updateEvent', ref: {cal, uid, start, allDay}, changes: {title?, location?, description?, when?} }
+//    or { key, action: 'deleteEvent', ref }
 function handlePost_(bodyText) {
   var body;
   try { body = JSON.parse(bodyText || '{}'); } catch (err) { return { error: 'bad-request' }; }
@@ -135,6 +138,9 @@ function handlePost_(bodyText) {
     var result;
     if (body.action === 'saveDays') result = saveDays_(body.days);
     else if (body.action === 'addNote') result = addNote_(body.note);
+    else if (body.action === 'addEvent') result = addEvent_(settings, body.event);
+    else if (body.action === 'updateEvent') result = updateEvent_(settings, body.ref, body.changes);
+    else if (body.action === 'deleteEvent') result = deleteEvent_(settings, body.ref);
     else return { error: 'bad-request', message: 'Unknown action' };
     CacheService.getScriptCache().put('ver', String(Date.now()), 21600); // dashboard sees it right away
     return result;
@@ -143,6 +149,106 @@ function handlePost_(bodyText) {
   } finally {
     try { lock.releaseLock(); } catch (err2) {}
   }
+}
+
+// ---------------------------------------------------------------- calendar edits from the dashboard
+// Only calendars listed in Settings → Calendars that this account can change are allowed.
+
+function checkCalendar_(settings, calId) {
+  var ok = editableCalendars_(settings).some(function (c) { return c.id === calId; });
+  if (!ok) throw new Error('That calendar can\'t be changed from the dashboard.');
+}
+
+// Turns the form's fields into Google Calendar times. Dates are yyyy-MM-dd, times HH:mm (24-hour).
+function eventTimes_(f, tz) {
+  var date = String(f.date || ''), endDate = String(f.endDate || f.date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) throw new Error('Pick a date.');
+  if (endDate < date) endDate = date;
+  if (f.allDay) {
+    return { start: { date: date, dateTime: null, timeZone: null }, end: { date: keyAdd_(endDate, 1), dateTime: null, timeZone: null } };
+  }
+  var st = String(f.start || ''), en = String(f.end || '');
+  if (!/^\d{2}:\d{2}$/.test(st)) throw new Error('Pick a start time.');
+  if (!/^\d{2}:\d{2}$/.test(en) || (endDate === date && en <= st)) {
+    var h = (+st.slice(0, 2) + 1) % 24;            // no end (or end before start): make it 1 hour long
+    en = (h < 10 ? '0' : '') + h + st.slice(2);
+    if (h === 0) endDate = keyAdd_(date, 1);
+  }
+  return {
+    start: { dateTime: date + 'T' + st + ':00', timeZone: tz, date: null },
+    end: { dateTime: endDate + 'T' + en + ':00', timeZone: tz, date: null }
+  };
+}
+
+function addEvent_(settings, f) {
+  f = f || {};
+  var calId = String(f.cal || '');
+  if (!calId) { var first = editableCalendars_(settings)[0]; calId = first ? first.id : ''; }
+  checkCalendar_(settings, calId);
+  var title = String(f.title || '').trim().slice(0, 200);
+  if (!title) throw new Error('Give the event a title.');
+  var tz = Session.getScriptTimeZone();
+  var res = eventTimes_(f, tz);
+  ['start', 'end'].forEach(function (k) {             // a new event only needs the fields that are set
+    Object.keys(res[k]).forEach(function (f2) { if (res[k][f2] === null) delete res[k][f2]; });
+  });
+  res.summary = title;
+  if (f.location) res.location = String(f.location).slice(0, 300);
+  if (f.description) res.description = String(f.description).slice(0, 2000);
+  Calendar.Events.insert(res, calId);
+  return { ok: true };
+}
+
+// Finds the Google Calendar id of one event (or one day of a repeating event) from what the dashboard sent.
+function findEventId_(ref) {
+  var uid = String(ref.uid || ''), start = +ref.start;
+  if (!uid || !start) throw new Error('Event not found.');
+  var tz = Session.getScriptTimeZone();
+  var items = [];
+  try {
+    items = Calendar.Events.list(ref.cal, {
+      iCalUID: uid, singleEvents: true, maxResults: 50,
+      timeMin: new Date(start - 36 * 3600000).toISOString(),
+      timeMax: new Date(start + 36 * 3600000).toISOString()
+    }).items || [];
+  } catch (err) { items = []; }
+  var want = Utilities.formatDate(new Date(start), tz, 'yyyy-MM-dd');
+  var best = null, bestDiff = Infinity;
+  items.forEach(function (it) {
+    if (it.status === 'cancelled' || !it.start) return;
+    var diff = it.start.date ? (it.start.date === want ? 0 : Infinity) : Math.abs(Date.parse(it.start.dateTime) - start);
+    if (diff < bestDiff) { bestDiff = diff; best = it; }
+  });
+  if (best && bestDiff < 60000) return best.id;
+  throw new Error('Couldn\'t find that event in Google Calendar. It may have just changed: wait a minute and try again.');
+}
+
+function updateEvent_(settings, ref, ch) {
+  ref = ref || {}; ch = ch || {};
+  checkCalendar_(settings, ref.cal);
+  var id = findEventId_(ref);
+  var patch = {};
+  if (typeof ch.title === 'string') {
+    var t = ch.title.trim().slice(0, 200);
+    if (!t) throw new Error('Give the event a title.');
+    patch.summary = t;
+  }
+  if (typeof ch.location === 'string') patch.location = ch.location.slice(0, 300);
+  if (typeof ch.description === 'string') patch.description = ch.description.slice(0, 2000);
+  if (ch.when) {
+    var times = eventTimes_(ch.when, Session.getScriptTimeZone());
+    patch.start = times.start; patch.end = times.end;
+  }
+  if (!Object.keys(patch).length) return { ok: true };
+  Calendar.Events.patch(patch, ref.cal, id);
+  return { ok: true };
+}
+
+function deleteEvent_(settings, ref) {
+  ref = ref || {};
+  checkCalendar_(settings, ref.cal);
+  Calendar.Events.remove(ref.cal, findEventId_(ref));   // for a repeating event: only that day
+  return { ok: true };
 }
 
 // The dashboard page, with this sheet's access key filled in.
@@ -289,6 +395,7 @@ function buildPayload_(settings, now, offset) {
       byKey[k].events.push({
         title: ev.title, who: ev.who, allDay: ev.allDay, start: ev.start, end: ev.end,
         location: ev.location, description: ev.description, calendar: ev.calendar, edit: ev.edit,
+        raw: ev.raw, ref: ev.ref,
         part: count > 1 ? [n, count] : null
       });
     }
@@ -334,33 +441,72 @@ function buildPayload_(settings, now, offset) {
     notes: notes,
     rules: rules,
     countdowns: countdowns,
+    editableCalendars: editableCalendars_(settings),
     warnings: warnings
   };
 }
 
 // ---------------------------------------------------------------- calendar
 
+// Calendars for one name in Settings → Calendars: exact name, then ignoring capitals,
+// then any calendar whose name contains it (e.g. "EPBBA"). An address (…@…) is used as-is.
+function findCalendars_(name) {
+  var cals = [];
+  try {
+    cals = name.indexOf('@') > 0 ? [CalendarApp.getCalendarById(name)].filter(Boolean) : CalendarApp.getCalendarsByName(name);
+    if (!cals.length && name.indexOf('@') < 0) {
+      var all = CalendarApp.getAllCalendars();
+      cals = all.filter(function (c) { return norm_(c.getName()) === norm_(name); });
+      if (!cals.length) cals = all.filter(function (c) { return norm_(c.getName()).indexOf(norm_(name)) >= 0; });
+    }
+  } catch (err) { cals = []; }
+  return cals;
+}
+
+// True when this account may change events on the calendar (owner or "make changes" access).
+// Subscribed feeds (like a league schedule) are read-only and return false.
+function calCanEdit_(calId) {
+  var cache = CacheService.getScriptCache();
+  var k = 'role:' + calId;
+  var hit = cache.get(k);
+  if (hit) return hit === '1';
+  var ok = false;
+  try {
+    var entry = Calendar.CalendarList.get(calId);
+    ok = entry.accessRole === 'owner' || entry.accessRole === 'writer';
+  } catch (err) { ok = false; }
+  cache.put(k, ok ? '1' : '0', 21600);
+  return ok;
+}
+
+// The calendars shown on the dashboard that can be edited: [{ id, name }].
+function editableCalendars_(settings) {
+  var out = [], seen = {};
+  splitList_(settings.calendars || 'Family').forEach(function (name) {
+    findCalendars_(name).forEach(function (cal) {
+      var id = cal.getId();
+      if (seen[id] || !calCanEdit_(id)) return;
+      seen[id] = true;
+      out.push({ id: id, name: cal.getName() });
+    });
+  });
+  return out;
+}
+
 function readEvents_(settings, people, from, to, tz, warnings) {
   var names = splitList_(settings.calendars || 'Family');
   var seen = {};
   var out = [];
   names.forEach(function (name) {
-    var cals = [];
-    try {
-      cals = name.indexOf('@') > 0 ? [CalendarApp.getCalendarById(name)].filter(Boolean) : CalendarApp.getCalendarsByName(name);
-      // Not an exact match: try ignoring capitals, then any calendar whose name contains it (e.g. "EPBBA").
-      if (!cals.length && name.indexOf('@') < 0) {
-        var all = CalendarApp.getAllCalendars();
-        cals = all.filter(function (c) { return norm_(c.getName()) === norm_(name); });
-        if (!cals.length) cals = all.filter(function (c) { return norm_(c.getName()).indexOf(norm_(name)) >= 0; });
-      }
-    } catch (err) { /* fall through to warning */ }
+    var cals = findCalendars_(name);
     if (!cals.length) {
       warnings.push('Calendar not found: "' + name + '". Run 🏠 Huddle → Test to see the calendar names this account can read.');
       return;
     }
     cals.forEach(function (cal) {
       var calName = cal.getName();
+      var calId = cal.getId();
+      var canEdit = calCanEdit_(calId);
       cal.getEvents(from, to).forEach(function (ev) {
         var allDay = ev.isAllDayEvent();
         var s = allDay ? ev.getAllDayStartDate() : ev.getStartTime();
@@ -390,7 +536,9 @@ function readEvents_(settings, people, from, to, tz, warnings) {
           location: ev.getLocation() || '',
           description: cleanText_(ev.getDescription()).slice(0, 500),
           calendar: calName,
-          edit: edit
+          edit: edit,
+          raw: canEdit ? raw : '',
+          ref: canEdit ? { cal: calId, uid: ev.getId(), start: s.getTime(), allDay: allDay, rec: ev.isRecurringEvent() } : null
         });
       });
     });

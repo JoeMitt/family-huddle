@@ -442,7 +442,15 @@ textarea.big-input { resize: vertical; font-weight: 600; }
 }
 .linkish { border: 0; background: none; color: var(--accent); font-weight: 800; padding: 0; }
 a.btn { display: inline-block; text-decoration: none; }
-.cal-actions { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: 1rem; }
+.cal-actions { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin-top: 1rem; }
+.cal-actions .confirm { font-weight: 800; flex-basis: 100%; }
+.btn.danger { background: var(--no, #c0392b); }
+.pf-row.three { grid-template-columns: 1.3fr 1fr 1fr; }
+.pf-check { display: flex; align-items: center; gap: .5rem; font-weight: 800; margin-top: .7rem; }
+.pf-check input { width: 1.3rem; height: 1.3rem; accent-color: var(--accent); }
+.event-form.all-day .times { display: none; }
+.event-form .pf-row.three.all-day-row { grid-template-columns: 1fr; }
+.open-gcal { font-size: .85rem; color: var(--muted); font-weight: 700; }
 
 .show-past { display: none; }
 
@@ -1208,8 +1216,22 @@ a.btn { display: inline-block; text-decoration: none; }
       (e.location ? '<div>📍 ' + esc(e.location) + '</div>' : '') +
       (e.description ? '<div class="desc">' + esc(e.description) + '</div>' : '') +
       (e.calendar ? '<div class="section-label">Calendar: ' + esc(e.calendar) + '</div>' : '') +
-      (/^https:\/\/calendar\.google\.com\//.test(e.edit || '')
-        ? '<div class="cal-actions"><a class="btn ghost" href="' + esc(e.edit) + '" target="_blank" rel="noopener">✏️ Edit in Google Calendar</a></div>' : ''));
+      eventActionsHtml(e));
+    evCtx = { di: di, ei: ei };
+  }
+
+  var evCtx = null;     // the event shown in the pop-up: { di, ei }
+  function gcalLink(e) {
+    return /^https:\/\/calendar\.google\.com\//.test(e.edit || '') ? e.edit : '';
+  }
+  function eventActionsHtml(e) {
+    if (e.ref) {
+      return '<div class="cal-actions"><button class="btn" data-act="ev-edit">✏️ Edit</button>' +
+        '<button class="btn ghost" data-act="ev-delete">🗑️ Delete</button>' +
+        (gcalLink(e) ? '<a class="open-gcal" href="' + esc(gcalLink(e)) + '" target="_blank" rel="noopener">Open in Google Calendar ›</a>' : '') + '</div>';
+    }
+    return gcalLink(e)
+      ? '<div class="cal-actions"><a class="btn ghost" href="' + esc(gcalLink(e)) + '" target="_blank" rel="noopener">Open in Google Calendar</a></div>' : '';
   }
 
   // Google Calendar's "new event" page with this day filled in (9–10 AM; change it there).
@@ -1230,7 +1252,9 @@ a.btn { display: inline-block; text-decoration: none; }
     openModal('<h3>' + DOW[dt.getDay()] + ', ' + MONTH[dt.getMonth()] + ' ' + dt.getDate() + '</h3>' +
       '<div class="section-label">The day</div>' +
       dayFlowHtml(day, di, day.date === todayKey() ? 'today' : '') + menu +
-      '<div class="cal-actions"><a class="btn" href="' + esc(addEventLink(day.date)) + '" target="_blank" rel="noopener">+ Add event</a></div>');
+      '<div class="cal-actions">' + ((state.data.editableCalendars || []).length
+        ? '<button class="btn" data-act="ev-add" data-di="' + di + '">+ Add event</button>'
+        : '<a class="btn" href="' + esc(addEventLink(day.date)) + '" target="_blank" rel="noopener">+ Add event</a>') + '</div>');
   }
 
   function showRules() {
@@ -1374,6 +1398,96 @@ a.btn { display: inline-block; text-decoration: none; }
     if (t) t.focus();
   }
 
+  // ---- add or change a calendar event (saved to Google Calendar through the script)
+  var evForm = null;
+  function hhmm(d) { return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function daysBetween(a, b) { return Math.round((parseKey(b) - parseKey(a)) / 86400000); }
+
+  function openEventForm(di, ei) {
+    var day = state.data.days[di];
+    var e = ei == null ? null : day.events[ei];
+    var cals = state.data.editableCalendars || [];
+    var s = e ? new Date(e.start) : null, en = e ? new Date(e.end) : null;
+    var o = {
+      title: e ? (e.raw || e.title) : '',
+      date: e ? keyOf(s) : day.date,
+      allDay: e ? !!e.allDay : false,
+      start: e && !e.allDay ? hhmm(s) : '09:00',
+      end: e && !e.allDay ? hhmm(en) : '10:00',
+      location: e ? (e.location || '') : '',
+      description: e ? (e.description || '') : ''
+    };
+    // keep a multi-day event the same length when its date moves
+    var span = !e ? 0 : e.allDay ? Math.max(0, Math.round((e.end - e.start) / 86400000) - 1) : daysBetween(keyOf(s), keyOf(new Date(e.end - 1)));
+    evForm = { e: e, orig: o, span: Math.max(0, span) };
+    var who = e ? '' : '<label class="pf"><span>Who</span><select name="who"><option value="">Everyone</option>' +
+      state.data.people.filter(function (p) { return !isAllName(p.name); })
+        .map(function (p) { return '<option value="' + esc(p.name) + '">' + esc(p.name) + '</option>'; }).join('') + '</select></label>';
+    var cal = !e && cals.length > 1 ? '<label class="pf"><span>Calendar</span><select name="cal">' +
+      cals.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>'; }).join('') + '</select></label>' : '';
+    openModal('<h3>' + (e ? '✏️ Edit event' : '➕ New event') + '</h3>' +
+      '<form class="edit-form event-form' + (o.allDay ? ' all-day' : '') + '">' +
+      '<input class="big-input" name="title" maxlength="200" placeholder="What is it?" value="' + esc(o.title) + '">' +
+      (who || cal ? '<div class="pf-row">' + who + cal + '</div>' : '') +
+      '<label class="pf-check"><input type="checkbox" name="allDay"' + (o.allDay ? ' checked' : '') + '> All day</label>' +
+      '<div class="pf-row three"><label class="pf"><span>Date</span><input type="date" name="date" value="' + esc(o.date) + '"></label>' +
+      '<label class="pf times"><span>Starts</span><input type="time" name="start" value="' + esc(o.start) + '"></label>' +
+      '<label class="pf times"><span>Ends</span><input type="time" name="end" value="' + esc(o.end) + '"></label></div>' +
+      '<div class="pf-row"><label class="pf"><span>Where (optional)</span><input name="location" maxlength="300" value="' + esc(o.location) + '"></label></div>' +
+      '<label class="pf" style="margin-top:.7rem"><span>Notes (optional)</span><textarea class="big-input" name="description" rows="2" maxlength="2000">' + esc(o.description) + '</textarea></label>' +
+      '<div class="form-actions"><button type="submit" class="btn">' + (e ? 'Save' : 'Add event') + '</button>' +
+      '<button type="button" class="btn ghost" data-act="close">Cancel</button></div>' +
+      (e ? (e.ref && isRepeating(e) ? '<p class="hint">Changes apply to this day only.</p>' : '') +
+        '<p class="hint">Start the title with a name (like "' + esc(firstPerson()) + ': …") to give it that person\'s color.</p>' : '') +
+      '<p class="form-status" aria-live="polite"></p></form>', 'form-modal');
+    var t = $('#modal input[name=title]');
+    if (t && !e) t.focus();
+  }
+  function firstPerson() {
+    var p = (state.data.people || []).filter(function (x) { return !isAllName(x.name); })[0];
+    return p ? p.name : 'Name';
+  }
+  function isRepeating(e) { return !!(e && e.ref && e.ref.rec); }
+
+  function submitEventForm(form) {
+    var f = form.elements;
+    var title = f.title.value.trim();
+    if (!title) { setBusy(form, 'Give the event a title.', true); return; }
+    var when = { date: f.date.value, allDay: f.allDay.checked, start: f.start.value, end: f.end.value };
+    if (!when.date) { setBusy(form, 'Pick a date.', true); return; }
+    if (!when.allDay && !when.start) { setBusy(form, 'Pick a start time, or tick All day.', true); return; }
+    when.endDate = addDays(when.date, evForm.span);
+    var e = evForm.e, o = evForm.orig, req;
+    if (!e) {
+      var who = f.who ? f.who.value : '';
+      req = { action: 'addEvent', event: {
+        cal: f.cal ? f.cal.value : '', title: who ? who + ': ' + title : title,
+        date: when.date, endDate: when.endDate, allDay: when.allDay, start: when.start, end: when.end,
+        location: f.location.value.trim(), description: f.description.value.trim() } };
+    } else {
+      var ch = {};
+      if (title !== o.title) ch.title = title;
+      if (f.location.value.trim() !== o.location) ch.location = f.location.value.trim();
+      if (f.description.value.trim() !== o.description.trim()) ch.description = f.description.value.trim();
+      if (when.date !== o.date || when.allDay !== o.allDay || (!when.allDay && (when.start !== o.start || when.end !== o.end))) ch.when = when;
+      if (!Object.keys(ch).length) { closeModal(); return; }
+      req = { action: 'updateEvent', ref: e.ref, changes: ch };
+    }
+    setBusy(form, 'Saving to Google Calendar…');
+    return postAction(req).then(function () { afterSave(e ? 'Event updated ✓' : 'Event added ✓'); })
+      .catch(function (err) { setBusy(form, 'Not saved: ' + err.message, true); });
+  }
+
+  function deleteEvent(btn) {
+    var e = evCtx && state.data.days[evCtx.di].events[evCtx.ei];
+    if (!e || !e.ref) return;
+    btn.disabled = true;
+    var row = btn.closest('.cal-actions');
+    if (row) $('.confirm', row).textContent = 'Deleting…';
+    postAction({ action: 'deleteEvent', ref: e.ref }).then(function () { afterSave('Event deleted ✓'); })
+      .catch(function (err) { if (row) $('.confirm', row).textContent = 'Not deleted: ' + err.message; btn.disabled = false; });
+  }
+
   function setBusy(form, msg, isError) {
     var st = $('.form-status', form);
     if (st) { st.textContent = msg || ''; st.classList.toggle('warn', !!isError); }
@@ -1387,6 +1501,7 @@ a.btn { display: inline-block; text-decoration: none; }
   }
 
   function submitEdit(form) {
+    if (form.classList.contains('event-form')) return submitEventForm(form);
     if (form.classList.contains('quick-form')) {
       var field = form.getAttribute('data-field');
       var v = form.elements.v.value.trim();
@@ -1457,6 +1572,17 @@ a.btn { display: inline-block; text-decoration: none; }
       return openPlanner(planner.offset + (a === 'plan-next' ? 1 : -1));
     }
     if (a === 'add-note') return openAddNote();
+    if (a === 'ev-add') return openEventForm(+act.getAttribute('data-di'), null);
+    if (a === 'ev-edit' && evCtx) return openEventForm(evCtx.di, evCtx.ei);
+    if (a === 'ev-delete') {
+      var row = act.closest('.cal-actions');
+      var e0 = evCtx && state.data.days[evCtx.di].events[evCtx.ei];
+      row.innerHTML = '<span class="confirm">Delete this event' + (e0 && isRepeating(e0) ? ' (this day only)' : '') + '?</span>' +
+        '<button class="btn danger" data-act="ev-delete-yes">Yes, delete</button><button class="btn ghost" data-act="ev-delete-no">Keep it</button>';
+      return;
+    }
+    if (a === 'ev-delete-yes') return deleteEvent(act);
+    if (a === 'ev-delete-no' && evCtx) return showEvent(evCtx.di, evCtx.ei);
     if (a === 'quick-clear') {
       var qf = $('#modal .quick-form');
       if (qf) { qf.elements.v.value = ''; submitEdit(qf); }
@@ -1492,6 +1618,13 @@ a.btn { display: inline-block; text-decoration: none; }
     state.cfg = cfg;
     history.replaceState(null, '', location.pathname + '#api=' + encodeURIComponent(cfg.api) + '&key=' + encodeURIComponent(cfg.key));
     refresh();
+  });
+
+  document.addEventListener('change', function (ev) {
+    if (ev.target.name === 'allDay') {
+      var form = ev.target.closest('.event-form');
+      if (form) form.classList.toggle('all-day', ev.target.checked);
+    }
   });
 
   document.addEventListener('keydown', function (e) {
