@@ -15,7 +15,8 @@ var TAB = {
   THEMES: 'Theme Nights',
   MENU: 'School Menu',
   NOTES: 'Notes',
-  RULES: 'Family Rules'
+  RULES: 'Family Rules',
+  COUNTDOWNS: 'Countdowns'
 };
 
 var SETTINGS_DEFAULTS = [
@@ -251,6 +252,7 @@ function buildPayload_(settings, now, offset) {
   var plan = readByDate_(TAB.PLAN, sheetTz, ['lunch', 'dinner', 'theme', 'note']);
   var notes = readNotes_(todayKey, sheetTz);
   var rules = readRules_();
+  var countdowns = readCountdowns_(todayKey, sheetTz);
   var warnings = [];
 
   // ---- school menu: anything typed in the School Menu tab wins over the automatic (MealViewer) menu
@@ -331,6 +333,7 @@ function buildPayload_(settings, now, offset) {
     menuAhead: menuAhead,
     notes: notes,
     rules: rules,
+    countdowns: countdowns,
     warnings: warnings
   };
 }
@@ -506,6 +509,26 @@ function readRules_() {
   function clean_(s) { return String(s || '').trim().replace(/^[-–•]\s*/, ''); }
 }
 
+// Upcoming countdowns (soonest first). "Every year" rows roll over to next year once the date passes.
+function readCountdowns_(todayKey, tz) {
+  var out = [];
+  var tab = table_(TAB.COUNTDOWNS);
+  tab.values.forEach(function (row, i) {
+    var t = tab.display[i];
+    var name = String(t[0] || '').trim();
+    var k = cellKey_(row[1], t[1], tz);
+    if (!name || !k) return;
+    if (/^(y|yes|true|x|✓|✔)/i.test(String(t[2] || '').trim())) {
+      var year = +todayKey.slice(0, 4);
+      k = year + k.slice(4);
+      if (k < todayKey) k = (year + 1) + k.slice(4);
+    }
+    if (k >= todayKey) out.push({ name: name, date: k });
+  });
+  out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+  return out.slice(0, 6);
+}
+
 // ---------------------------------------------------------------- weather location
 
 function geocode_(loc) {
@@ -609,12 +632,20 @@ function setupHuddle() {
     ['Grab things', 'Ask nicely']
   ], function (sh) { sh.setColumnWidths(1, 2, 380); });
 
+  // Countdowns
+  ensureTab_(TAB.COUNTDOWNS, ['Countdown (emoji welcome)', 'Date', 'Every year? (Yes / blank)'], [
+    ['🎄 Christmas', keyToSheetDate_(todayKey.slice(0, 4) + '-12-25'), 'Yes']
+  ], function (sh) {
+    sh.getRange('B:B').setNumberFormat('ddd, mmm d, yyyy');
+    sh.setColumnWidth(1, 320); sh.setColumnWidth(2, 170); sh.setColumnWidth(3, 190);
+  });
+
   // remove the default empty "Sheet1" if it is still there
   var s1 = ss.getSheetByName('Sheet1');
   if (s1 && s1.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(s1);
 
   // order tabs
-  [TAB.SETTINGS, TAB.PEOPLE, TAB.PLAN, TAB.THEMES, TAB.MENU, TAB.NOTES, TAB.RULES].forEach(function (name, i) {
+  [TAB.SETTINGS, TAB.PEOPLE, TAB.PLAN, TAB.THEMES, TAB.MENU, TAB.NOTES, TAB.RULES, TAB.COUNTDOWNS].forEach(function (name, i) {
     var sh = ss.getSheetByName(name);
     if (sh) { ss.setActiveSheet(sh); ss.moveActiveSheet(i + 1); }
   });
