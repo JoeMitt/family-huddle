@@ -124,6 +124,8 @@ function getPayloadText_(settings, key, offsetParam, fresh) {
 // Saves edits made on the dashboard ("Plan the week", tap-to-edit meals, "+ Add note").
 // Body: { key, action: 'saveDays', days: [{date, lunch?, dinner?, theme?}] }
 //    or { key, action: 'addNote', note: {text, who, until} }
+//    or { key, action: 'updateNote', note: {row, orig, text, who, until?} }
+//    or { key, action: 'deleteNote', note: {row, orig} }
 //    or { key, action: 'addEvent', event: {cal, title, date, endDate?, allDay, start?, end?, location?, description?} }
 //    or { key, action: 'updateEvent', ref: {cal, uid, start, allDay}, changes: {title?, location?, description?, when?} }
 //    or { key, action: 'deleteEvent', ref }
@@ -138,6 +140,8 @@ function handlePost_(bodyText) {
     var result;
     if (body.action === 'saveDays') result = saveDays_(body.days);
     else if (body.action === 'addNote') result = addNote_(body.note);
+    else if (body.action === 'updateNote') result = updateNote_(body.note);
+    else if (body.action === 'deleteNote') result = deleteNote_(body.note);
     else if (body.action === 'addEvent') result = addEvent_(settings, body.event);
     else if (body.action === 'updateEvent') result = updateEvent_(settings, body.ref, body.changes);
     else if (body.action === 'deleteEvent') result = deleteEvent_(settings, body.ref);
@@ -323,6 +327,37 @@ function addNote_(note) {
   var until = /^\d{4}-\d{2}-\d{2}$/.test(String(note.until || '')) ? keyToSheetDate_(note.until) : '';
   sh.appendRow([text.slice(0, 300), String(note.who || '').slice(0, 100), '', until]);
   sh.getRange(sh.getLastRow(), 3, 1, 2).setNumberFormat('ddd, mmm d');
+  return { ok: true };
+}
+
+// The Notes row the dashboard means: same row number AND same text, so an edit never lands
+// on a different note if the tab changed in the meantime.
+function noteRow_(note) {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TAB.NOTES);
+  if (!sh) throw new Error('The Notes tab is missing. Run 🏠 Huddle → Set up.');
+  var row = parseInt(note && note.row, 10);
+  if (!(row >= 2) || row > sh.getLastRow() ||
+      String(sh.getRange(row, 1).getDisplayValue()).trim() !== String(note.orig || '').trim()) {
+    throw new Error('That note changed in the Sheet. Reload and try again.');
+  }
+  return { sh: sh, row: row };
+}
+
+function updateNote_(note) {
+  var text = String(note && note.text || '').trim();
+  if (!text) throw new Error('The note is empty.');
+  var r = noteRow_(note);
+  r.sh.getRange(r.row, 1, 1, 2).setValues([[text.slice(0, 300), String(note.who || '').slice(0, 100)]]);
+  if (note.until !== undefined) {   // undefined = keep the current "show until"
+    var until = /^\d{4}-\d{2}-\d{2}$/.test(String(note.until || '')) ? keyToSheetDate_(note.until) : '';
+    r.sh.getRange(r.row, 4).setValue(until).setNumberFormat('ddd, mmm d');
+  }
+  return { ok: true };
+}
+
+function deleteNote_(note) {
+  var r = noteRow_(note);
+  r.sh.deleteRow(r.row);
   return { ok: true };
 }
 
@@ -647,7 +682,7 @@ function readNotes_(todayKey, tz) {
     var until = cellKey_(row[3], t.display[i][3], tz);
     if (from && from > todayKey) return;
     if (until && until < todayKey) return;
-    out.push({ text: text, who: splitList_(t.display[i][1]) });
+    out.push({ text: text, who: splitList_(t.display[i][1]), until: until, row: i + 2 });
   });
   return out;
 }

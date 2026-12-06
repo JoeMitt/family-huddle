@@ -321,6 +321,8 @@ html.night .ev-time { filter: brightness(1.35); }
 .notes li { display: flex; gap: .55rem; align-items: flex-start; line-height: 1.3; font-weight: 600; }
 .notes .dots { display: flex; gap: .15rem; padding-top: .4rem; flex-shrink: 0; }
 .notes .dot { width: .6rem; height: .6rem; border-radius: 50%; display: block; }
+.notes li[data-note] { cursor: pointer; border-radius: .45rem; padding: .1rem .25rem; margin: 0 -.25rem; }
+.notes li[data-note]:hover, .notes li[data-note]:active { background: var(--accent-soft); }
 
 .rules-card { cursor: pointer; }
 .rule { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; transition: opacity .5s; }
@@ -1118,14 +1120,14 @@ a.btn { display: inline-block; text-decoration: none; }
   }
 
   function notesCard(d) {
-    var items = (d.notes || []).map(function (n) {
+    var items = (d.notes || []).map(function (n, i) {
       var dots = (n.who && n.who.length ? peopleFor(n.who) : []).map(function (p) {
         return '<span class="dot" style="background:' + esc(safeColor(p.color)) + '"></span>';
       }).join('');
-      return '<li>' + (dots ? '<span class="dots">' + dots + '</span>' : '<span class="dots">📌</span>') + '<span>' + esc(n.text) + '</span></li>';
+      return '<li' + (n.row ? ' data-note="' + i + '"' : '') + '>' + (dots ? '<span class="dots">' + dots + '</span>' : '<span class="dots">📌</span>') + '<span>' + esc(n.text) + '</span></li>';
     }).join('');
     return '<section class="card notes-card"><h2>📣 Notes<button class="card-link linkish" data-act="add-note">+ Add note</button></h2>' +
-      (items ? '<ul class="notes">' + items + '</ul>' : '<p class="muted">Nothing here. Add notes in the Notes tab.</p>') + '</section>';
+      (items ? '<ul class="notes">' + items + '</ul>' : '<p class="muted">Nothing here yet. Tap + Add note.</p>') + '</section>';
   }
 
   function rulesCard(d) {
@@ -1379,24 +1381,30 @@ a.btn { display: inline-block; text-decoration: none; }
     return false;
   }
 
-  // ---- add a note
-  function openAddNote() {
-    var opts = state.data.people.filter(function (p) { return !isAllName(p.name); })
-      .map(function (p) { return '<option value="' + esc(p.name) + '">' + esc(p.name) + '</option>'; }).join('');
-    openModal('<h3>📣 Add a note</h3>' +
+  // ---- add or change a note
+  var noteCtx = null;   // the note being edited (from the payload), or null when adding
+  function openAddNote(n) {
+    noteCtx = n || null;
+    var whoNow = n && n.who ? n.who.filter(function (w) { return !isAllName(w); }).join(', ') : '';
+    var names = state.data.people.filter(function (p) { return !isAllName(p.name); }).map(function (p) { return p.name; });
+    var opts = (whoNow && names.indexOf(whoNow) < 0 ? '<option value="' + esc(whoNow) + '" selected>' + esc(whoNow) + '</option>' : '') +
+      names.map(function (nm) { return '<option value="' + esc(nm) + '"' + (nm === whoNow ? ' selected' : '') + '>' + esc(nm) + '</option>'; }).join('');
+    var keep = n ? '<option value="keep" selected>Keep: ' + esc(n.until ? 'through ' + shortDate(n.until) : 'until removed') + '</option>' : '';
+    openModal('<h3>📣 ' + (n ? 'Edit note' : 'Add a note') + '</h3>' +
       '<form class="edit-form note-form">' +
-      '<textarea class="big-input" name="text" rows="3" maxlength="300" placeholder="What should everyone know?"></textarea>' +
+      '<textarea class="big-input" name="text" rows="3" maxlength="300" placeholder="What should everyone know?">' + (n ? esc(n.text) : '') + '</textarea>' +
       '<div class="pf-row"><label class="pf"><span>For</span><select name="who"><option value="">Everyone</option>' + opts + '</select></label>' +
-      '<label class="pf"><span>Show until</span><select name="until">' +
-      '<option value="0">End of today</option><option value="1">Tomorrow</option><option value="7" selected>1 week</option>' +
+      '<label class="pf"><span>Show until</span><select name="until">' + keep +
+      '<option value="0">End of today</option><option value="1">Tomorrow</option><option value="7"' + (n ? '' : ' selected') + '>1 week</option>' +
       '<option value="14">2 weeks</option><option value="">Until I remove it</option></select></label></div>' +
-      '<div class="form-actions"><button type="submit" class="btn">Add note</button>' +
-      '<button type="button" class="btn ghost" data-act="close">Cancel</button></div>' +
-      '<p class="hint">To change or remove notes later, use the Notes tab in the Sheet.</p>' +
+      '<div class="form-actions"><button type="submit" class="btn">' + (n ? 'Save' : 'Add note') + '</button>' +
+      '<button type="button" class="btn ghost" data-act="close">Cancel</button>' +
+      (n ? '<button type="button" class="btn ghost" data-act="note-delete">🗑️ Delete</button>' : '') + '</div>' +
       '<p class="form-status" aria-live="polite"></p></form>', 'form-modal');
     var t = $('#modal textarea');
-    if (t) t.focus();
+    if (t && !n) t.focus();
   }
+  function shortDate(k) { var d = parseKey(k); return DOW[d.getDay()].slice(0, 3) + ', ' + MON[d.getMonth()] + ' ' + d.getDate(); }
 
   // ---- add or change a calendar event (saved to Google Calendar through the script)
   var evForm = null;
@@ -1528,6 +1536,16 @@ a.btn { display: inline-block; text-decoration: none; }
         afterSave('Saved ' + days.length + ' day' + (days.length > 1 ? 's' : '') + ' ✓');
       }).catch(function (err) { setBusy(form, 'Not saved: ' + err.message, true); });
     }
+    if (form.classList.contains('note-form') && noteCtx) {
+      var nt = form.elements.text.value.trim();
+      if (!nt) { setBusy(form, 'Type a note first, or tap Delete.', true); return; }
+      var u = form.elements.until.value;
+      var upd = { row: noteCtx.row, orig: noteCtx.text, text: nt, who: form.elements.who.value };
+      if (u !== 'keep') upd.until = u === '' ? '' : addDays(todayKey(), +u);
+      setBusy(form, 'Saving…');
+      return postAction({ action: 'updateNote', note: upd }).then(function () { afterSave('Note saved ✓'); })
+        .catch(function (err) { setBusy(form, 'Not saved: ' + err.message, true); });
+    }
     if (form.classList.contains('note-form')) {
       var text = form.elements.text.value.trim();
       if (!text) { setBusy(form, 'Type a note first.', true); return; }
@@ -1572,6 +1590,23 @@ a.btn { display: inline-block; text-decoration: none; }
       return openPlanner(planner.offset + (a === 'plan-next' ? 1 : -1));
     }
     if (a === 'add-note') return openAddNote();
+    if (a === 'note-delete' && noteCtx) {
+      var fa = act.closest('.form-actions');
+      fa.innerHTML = '<span class="confirm" style="font-weight:800;flex-basis:100%">Delete this note?</span>' +
+        '<button type="button" class="btn danger" data-act="note-delete-yes">Yes, delete</button>' +
+        '<button type="button" class="btn ghost" data-act="close">Keep it</button>';
+      return;
+    }
+    if (a === 'note-delete-yes' && noteCtx) {
+      act.disabled = true;
+      var nf = act.closest('form');
+      setBusy(nf, 'Deleting…');
+      return postAction({ action: 'deleteNote', note: { row: noteCtx.row, orig: noteCtx.text } })
+        .then(function () { afterSave('Note deleted ✓'); })
+        .catch(function (err) { setBusy(nf, 'Not deleted: ' + err.message, true); act.disabled = false; });
+    }
+    var noteEl = t.closest('[data-note]');
+    if (noteEl && state.data && state.data.notes) return openAddNote(state.data.notes[+noteEl.getAttribute('data-note')]);
     if (a === 'ev-add') return openEventForm(+act.getAttribute('data-di'), null);
     if (a === 'ev-edit' && evCtx) return openEventForm(evCtx.di, evCtx.ei);
     if (a === 'ev-delete') {
