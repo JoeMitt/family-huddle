@@ -139,6 +139,10 @@ a { color: inherit; }
   font-weight: 800; font-size: 1.05rem;
 }
 .chip i { width: .85rem; height: .85rem; border-radius: 50%; background: var(--c); display: inline-block; }
+button.chip { border: 0; font: inherit; font-weight: 800; color: inherit; cursor: pointer; }
+.legend.filtering .chip { opacity: .4; }
+.legend.filtering .chip.on { opacity: 1; box-shadow: 0 0 0 3px var(--c), var(--shadow); }
+.legend .chip.clear { background: var(--ink); color: var(--bg); opacity: 1; }
 
 .now { display: flex; align-items: center; gap: 1.4rem; }
 .wx-now { display: flex; align-items: center; gap: .6rem; }
@@ -537,6 +541,7 @@ a.btn { display: inline-block; text-decoration: none; }
   var MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
   var state = {
+    filter: [],      // names picked at the top; empty = everyone
     cfg: null,
     data: null,
     offset: 0,
@@ -610,6 +615,21 @@ a.btn { display: inline-block; text-decoration: none; }
   function rgba(c, a) { var v = rgb(c); return 'rgba(' + v[0] + ',' + v[1] + ',' + v[2] + ',' + a + ')'; }
 
   function isAllName(n) { return /^(all|everyone|family|everybody)$/i.test(String(n).trim()); }
+  // ---- people filter (tap names at the top). Untagged and "All" events always show.
+  function isShown(who) {
+    if (!state.filter.length) return true;
+    var named = (who || []).filter(function (w) { return !isAllName(w); });
+    if (!named.length) return true;
+    var want = state.filter.map(function (n) { return n.toLowerCase(); });
+    return named.some(function (w) { return want.indexOf(String(w).toLowerCase()) >= 0; });
+  }
+  var filterTimer = null;
+  function armFilterReset() {   // the wall screen goes back to everyone after 2 quiet minutes; phones keep it
+    clearTimeout(filterTimer);
+    if (!state.filter.length || !window.matchMedia('(min-width: 900px)').matches) return;
+    filterTimer = setTimeout(function () { state.filter = []; render(); }, 2 * 60000);
+  }
+
   function peopleFor(names) {
     var d = state.data, out = [];
     (names || []).forEach(function (n) {
@@ -927,9 +947,14 @@ a.btn { display: inline-block; text-decoration: none; }
 
   function headerHtml(d) {
     var legend = d.people.map(function (p) {
-      return '<span class="chip" style="--c:' + esc(safeColor(p.color)) + '">' +
-        (p.emoji ? '<span>' + esc(p.emoji) + '</span>' : '<i></i>') + esc(p.name) + '</span>';
-    }).join('');
+      if (isAllName(p.name)) {   // the family color stays as a label; it isn't a filter
+        return '<span class="chip" style="--c:' + esc(safeColor(p.color)) + '">' +
+          (p.emoji ? '<span>' + esc(p.emoji) + '</span>' : '<i></i>') + esc(p.name) + '</span>';
+      }
+      var on = state.filter.indexOf(p.name) >= 0;
+      return '<button class="chip' + (on ? ' on' : '') + '" data-act="filter" data-name="' + esc(p.name) + '" aria-pressed="' + on + '" style="--c:' + esc(safeColor(p.color)) + '">' +
+        (p.emoji ? '<span>' + esc(p.emoji) + '</span>' : '<i></i>') + esc(p.name) + '</button>';
+    }).join('') + (state.filter.length ? '<button class="chip clear" data-act="filter-clear">✕ Everyone</button>' : '');
     return '<header class="top">' +
       '<div class="brand"><h1>' + esc(d.title || 'Family Huddle') + '</h1>' +
       '<div class="week-nav">' +
@@ -940,7 +965,7 @@ a.btn { display: inline-block; text-decoration: none; }
       '<button class="pill plan-btn" data-act="plan">✏️<span> Plan week</span></button>' +
       '<button class="nav reload' + (state.reloading ? ' spinning' : '') + '" data-act="reload" aria-label="Refresh now" title="Refresh now">↻</button>' +
       '</div></div>' +
-      '<div class="mid"><div class="legend">' + legend + '</div>' + countdownsHtml(d) + '</div>' +
+      '<div class="mid"><div class="legend' + (state.filter.length ? ' filtering' : '') + '">' + legend + '</div>' + countdownsHtml(d) + '</div>' +
       '<div class="now">' + nowWeatherHtml() +
       '<div class="clock"><div class="time" id="clock-time"></div><div class="date" id="clock-date"></div></div>' +
       '</div></header>';
@@ -1020,7 +1045,7 @@ a.btn { display: inline-block; text-decoration: none; }
   }
 
   function dayClassicHtml(day, i, rel) {
-    var evs = day.events.map(function (e, j) { return evHtml(e, i, j, rel); }).join('');
+    var evs = day.events.map(function (e, j) { return isShown(e.who) ? evHtml(e, i, j, rel) : ''; }).join('');
     var m = mealPlan(day);
     var ed = function (f) { return ' data-edit="' + f + '" data-date="' + day.date + '"'; };
     var footer = (m.lunch !== '' ? '<div class="meal"' + ed('lunch') + '><span>🥪</span><span><b>Lunch</b>' + mealText(m.lunch) + '</span></div>' : '') +
@@ -1047,11 +1072,14 @@ a.btn { display: inline-block; text-decoration: none; }
     var lunchAt = parseClock(st.lunchTime); if (lunchAt == null) lunchAt = 12 * 60;
     var dinnerAt = parseClock(st.dinnerTime); if (dinnerAt == null) dinnerAt = 17 * 60 + 30;
     var zones = { morning: [], afternoon: [], evening: [] };
+    var shownCount = 0;
     day.events.forEach(function (e, j) {
+      if (!isShown(e.who)) return;
+      shownCount++;
       var m = slotMinutes(e);
       zones[m < lunchAt ? 'morning' : m < dinnerAt ? 'afternoon' : 'evening'].push(evHtml(e, i, j, rel));
     });
-    if (!day.events.length) zones.morning.push('<li class="empty">Nothing on the calendar</li>');
+    if (!shownCount) zones.morning.push('<li class="empty">Nothing on the calendar</li>');
     var list = function (name) { return '<ul class="events ' + name + '">' + zones[name].join('') + '</ul>'; };
     var slot = function (icon, label, value) {
       return '<div class="slot meal" data-edit="' + label.toLowerCase() + '" data-date="' + day.date + '"><span class="slot-i">' + icon + '</span><span><b>' + label + '</b>' + mealText(value) + '</span></div>';
@@ -1126,6 +1154,7 @@ a.btn { display: inline-block; text-decoration: none; }
 
   function notesCard(d) {
     var items = (d.notes || []).map(function (n, i) {
+      if (!isShown(n.who)) return '';
       var dots = (n.who && n.who.length ? peopleFor(n.who) : []).map(function (p) {
         return '<span class="dot" style="background:' + esc(safeColor(p.color)) + '"></span>';
       }).join('');
@@ -1610,6 +1639,15 @@ a.btn { display: inline-block; text-decoration: none; }
       if (!okToDiscard()) return;
       return openPlanner(planner.offset + (a === 'plan-next' ? 1 : -1));
     }
+    if (a === 'filter') {
+      var nm = act.getAttribute('data-name');
+      var at = state.filter.indexOf(nm);
+      if (at >= 0) state.filter.splice(at, 1); else state.filter.push(nm);
+      render(); armFilterReset();
+      return;
+    }
+    if (a === 'filter-clear') { state.filter = []; clearTimeout(filterTimer); return render(); }
+    if (state.filter.length) armFilterReset();   // any tap keeps the filter a bit longer
     if (a === 'reload') return reloadNow();
     if (a === 'add-note') return openAddNote();
     if (a === 'note-delete' && noteCtx) {
