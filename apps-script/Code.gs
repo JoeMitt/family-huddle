@@ -591,9 +591,13 @@ function matchPeople_(title, calName, people) {
       if (terms[i] && wordRe_(terms[i]).test(title)) { found.push(p.name); return; }
     }
   });
-  if (!found.length && calName) {
+  // A person's own calendar always counts for them (part of the name is enough, e.g. "EPBBA").
+  if (calName) {
+    var cal = norm_(calName);
     people.forEach(function (p) {
-      if (p.calendar && norm_(p.calendar) === norm_(calName) && !isAll_(p.name)) found.push(p.name);
+      if (!p.calendar || isAll_(p.name) || found.indexOf(p.name) >= 0) return;
+      var hit = splitList_(p.calendar).some(function (c) { var n = norm_(c); return n && (n === cal || cal.indexOf(n) >= 0); });
+      if (hit) found.push(p.name);
     });
   }
   return found;
