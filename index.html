@@ -112,6 +112,10 @@ a { color: inherit; }
   border: 0; background: var(--card); box-shadow: var(--shadow);
   font-size: 1.4rem; line-height: 1; padding-bottom: .15rem;
 }
+.nav.reload { font-size: 1.15rem; padding-bottom: 0; margin-left: .3rem; color: var(--accent); font-weight: 800; }
+.nav.reload.spinning { animation: huddle-spin .8s linear infinite; pointer-events: none; }
+@keyframes huddle-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .nav.reload.spinning { animation: none; opacity: .5; } }
 .pill {
   border: 0; border-radius: 99px; padding: .35rem .8rem;
   background: var(--accent); color: #fff; font-weight: 800; font-size: .85rem;
@@ -720,13 +724,13 @@ a.btn { display: inline-block; text-decoration: none; }
     return j;
   }
 
-  function fetchPayload(offset) {
+  function fetchPayload(offset, fresh) {
     if (state.cfg.gas) {
       return gasCall('huddleGet', [state.cfg.key, offset]).then(function (t) { return checkPayload(JSON.parse(t)); });
     }
     var api = state.cfg.api;
     var url = api + (api.indexOf('?') >= 0 ? '&' : '?') +
-      'key=' + encodeURIComponent(state.cfg.key) + '&offset=' + offset + '&t=' + Date.now();
+      'key=' + encodeURIComponent(state.cfg.key) + '&offset=' + offset + (fresh ? '&fresh=1' : '') + '&t=' + Date.now();
     return fetch(url, { cache: 'no-store', redirect: 'follow' })
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -738,10 +742,10 @@ a.btn { display: inline-block; text-decoration: none; }
       });
   }
 
-  function refresh() {
+  function refresh(fresh) {
     clearTimeout(state.refreshTimer);
     var offset = state.offset;
-    return fetchPayload(offset).then(function (d) {
+    return fetchPayload(offset, fresh === true).then(function (d) {
       if (offset !== state.offset) return;
       state.data = d;
       state.error = null;
@@ -942,6 +946,7 @@ a.btn { display: inline-block; text-decoration: none; }
       '<button class="nav" data-act="next" aria-label="Next week">›</button>' +
       (state.offset ? '<button class="pill" data-act="today">This week</button>' : '') +
       '<button class="pill plan-btn" data-act="plan">✏️<span> Plan week</span></button>' +
+      '<button class="nav reload' + (state.reloading ? ' spinning' : '') + '" data-act="reload" aria-label="Refresh now" title="Refresh now">↻</button>' +
       '</div></div>' +
       '<div class="mid"><div class="legend">' + legend + '</div>' + countdownsHtml(d) + '</div>' +
       '<div class="now">' + nowWeatherHtml() +
@@ -1565,6 +1570,22 @@ a.btn { display: inline-block; text-decoration: none; }
     }
   }
 
+  // ↻ button: pull everything again right now (calendar, Sheet, school menu, weather).
+  function reloadNow() {
+    if (state.reloading) return;
+    state.reloading = true;
+    if (state.weather) state.weather.at = 0;
+    if (state.schoolMenu) state.schoolMenu.at = 0;
+    var btn = $('.nav.reload');
+    if (btn) btn.classList.add('spinning');
+    refresh(true).then(function () {
+      state.reloading = false;
+      var b = $('.nav.reload');
+      if (b) b.classList.remove('spinning');
+      toast(state.error ? 'Couldn\'t refresh: ' + (state.error.message || 'no connection') : 'Up to date ✓');
+    });
+  }
+
   function toast(msg) {
     var t = document.createElement('div');
     t.className = 'toast';
@@ -1597,6 +1618,7 @@ a.btn { display: inline-block; text-decoration: none; }
       if (!okToDiscard()) return;
       return openPlanner(planner.offset + (a === 'plan-next' ? 1 : -1));
     }
+    if (a === 'reload') return reloadNow();
     if (a === 'add-note') return openAddNote();
     if (a === 'note-delete' && noteCtx) {
       var fa = act.closest('.form-actions');
