@@ -143,6 +143,7 @@ button.chip { border: 0; font: inherit; font-weight: 800; color: inherit; cursor
 .legend.filtering .chip { opacity: .4; }
 .legend.filtering .chip.on { opacity: 1; box-shadow: 0 0 0 3px var(--c), var(--shadow); }
 .legend .chip.clear { background: var(--ink); color: var(--bg); opacity: 1; }
+.legend .chip.all.on { opacity: 1; box-shadow: 0 0 0 3px var(--c), var(--shadow); }   /* "All" lit = showing everyone */
 
 .now { display: flex; align-items: center; gap: 1.4rem; }
 .wx-now { display: flex; align-items: center; gap: .6rem; }
@@ -1819,7 +1820,8 @@ a.btn { display: inline-block; text-decoration: none; }
   // ------------------------------------------------------------ open instantly / work through Wi-Fi drops (hosted page only)
 
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !/google(usercontent)?\.com$/.test(location.hostname)) {
-    navigator.serviceWorker.register('sw.js').catch(function () {});
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+      .then(function (r) { r.update(); }).catch(function () {});
   }
 
   if (state.cfg) refresh();

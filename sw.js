@@ -1,7 +1,7 @@
 // Family Huddle: keeps the page itself on this device so it opens even when Wi-Fi drops.
 // Always tries the network first, so updates pushed to GitHub show up on the next load.
 // (Your family's data is cached separately by the page and never stored here.)
-var CACHE = 'huddle-page-v1';
+var CACHE = 'huddle-page-v2';
 var FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', function (e) {
@@ -18,7 +18,8 @@ self.addEventListener('fetch', function (e) {
   var req = e.request;
   // Only the page's own files; data, school menu and weather always go straight to the network.
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
-  e.respondWith(fetch(req).then(function (res) {
+  // no-cache: always check GitHub for a newer page instead of using the browser's 10-minute copy
+  e.respondWith(fetch(req, { cache: 'no-cache' }).then(function (res) {
     if (res.ok) { var copy = res.clone(); caches.open(CACHE).then(function (c) { c.put(req, copy); }); }
     return res;
   }).catch(function () {
