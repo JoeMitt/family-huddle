@@ -955,14 +955,16 @@ a.btn { display: inline-block; text-decoration: none; }
 
   function headerHtml(d) {
     var legend = d.people.map(function (p) {
-      if (isAllName(p.name)) {   // the family color stays as a label; it isn't a filter
-        return '<span class="chip" style="--c:' + esc(safeColor(p.color)) + '">' +
-          (p.emoji ? '<span>' + esc(p.emoji) + '</span>' : '<i></i>') + esc(p.name) + '</span>';
+      if (isAllName(p.name)) {   // "All" shows everyone again (lit up when nothing is filtered)
+        return '<button class="chip all' + (state.filter.length ? '' : ' on') + '" data-act="filter-clear" aria-pressed="' + !state.filter.length + '" style="--c:' + esc(safeColor(p.color)) + '">' +
+          (p.emoji ? '<span>' + esc(p.emoji) + '</span>' : '<i></i>') + esc(p.name) + '</button>';
       }
       var on = state.filter.indexOf(p.name) >= 0;
       return '<button class="chip' + (on ? ' on' : '') + '" data-act="filter" data-name="' + esc(p.name) + '" aria-pressed="' + on + '" style="--c:' + esc(safeColor(p.color)) + '">' +
         (p.emoji ? '<span>' + esc(p.emoji) + '</span>' : '<i></i>') + esc(p.name) + '</button>';
-    }).join('') + (state.filter.length ? '<button class="chip clear" data-act="filter-clear">✕ Everyone</button>' : '');
+    }).join('') +
+      // no "All" row in People: offer a way back while filtering
+      (state.filter.length && !d.people.some(function (p) { return isAllName(p.name); }) ? '<button class="chip clear" data-act="filter-clear">Everyone</button>' : '');
     return '<header class="top">' +
       '<div class="brand"><h1>' + esc(d.title || 'Family Huddle') + '</h1>' +
       '<div class="week-nav">' +
