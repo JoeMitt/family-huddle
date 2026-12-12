@@ -19,5 +19,9 @@
       "type": "image/png",
       "purpose": "any maskable"
     }
+  ],
+  "id": "./?app=huddle",
+  "display_override": [
+    "standalone"
   ]
 }

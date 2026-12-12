@@ -1823,6 +1823,20 @@ a.btn { display: inline-block; text-decoration: none; }
 
   // ------------------------------------------------------------ open instantly / work through Wi-Fi drops (hosted page only)
 
+  // A wall screen keeps this page open for days, so check now and then for a newer page and reload into it.
+  var PAGE_VERSION = (document.querySelector('meta[name="huddle-version"]') || {}).content || '';
+  function checkForUpdate() {
+    if (!PAGE_VERSION || !navigator.onLine) return;
+    fetch('index.html?v=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.text() : ''; })
+      .then(function (t) {
+        var m = t.match(/name="huddle-version" content="([^"]+)"/);
+        if (m && m[1] !== PAGE_VERSION && $('#modal').hidden) location.reload();   // not while a form is open
+      }).catch(function () {});
+  }
+  setInterval(checkForUpdate, 10 * 60000);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') checkForUpdate(); });
+
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !/google(usercontent)?\.com$/.test(location.hostname)) {
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
       .then(function (r) { r.update(); }).catch(function () {});

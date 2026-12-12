@@ -1,8 +1,8 @@
 // Family Huddle: keeps the page itself on this device so it opens even when Wi-Fi drops.
 // Always tries the network first, so updates pushed to GitHub show up on the next load.
 // (Your family's data is cached separately by the page and never stored here.)
-var CACHE = 'huddle-page-v2';
-var FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
+var CACHE = 'huddle-page-v3';
+var FILES = ['./', './index.html', './app.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
