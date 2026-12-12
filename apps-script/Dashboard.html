@@ -112,6 +112,8 @@ a { color: inherit; }
   border: 0; background: var(--card); box-shadow: var(--shadow);
   font-size: 1.4rem; line-height: 1; padding-bottom: .15rem;
 }
+.pill.ask-claude { background: var(--card); color: var(--ink); box-shadow: var(--shadow); margin-left: .3rem; text-decoration: none; white-space: nowrap; }
+@media (max-width: 600px) { .pill.ask-claude span { display: none; } }
 .nav.reload { font-size: 1.15rem; padding-bottom: 0; margin-left: .3rem; color: var(--accent); font-weight: 800; }
 .nav.reload.spinning { animation: huddle-spin .8s linear infinite; pointer-events: none; }
 @keyframes huddle-spin { to { transform: rotate(360deg); } }
@@ -967,6 +969,7 @@ a.btn { display: inline-block; text-decoration: none; }
       (state.offset ? '<button class="pill" data-act="today">This week</button>' : '') +
       '<button class="pill plan-btn" data-act="plan">✏️<span> Plan week</span></button>' +
       '<button class="nav reload' + (state.reloading ? ' spinning' : '') + '" data-act="reload" aria-label="Refresh now" title="Refresh now">↻</button>' +
+      '<a class="pill ask-claude" href="' + esc(claudeLink()) + '" target="_blank" rel="noopener">✨<span> Ask Claude</span></a>' +
       '</div></div>' +
       '<div class="mid"><div class="legend' + (state.filter.length ? ' filtering' : '') + '">' + legend + '</div>' + countdownsHtml(d) + '</div>' +
       '<div class="now">' + nowWeatherHtml() +
@@ -1592,6 +1595,15 @@ a.btn { display: inline-block; text-decoration: none; }
         .then(function () { afterSave('Note added ✓'); })
         .catch(function (err) { setBusy(form, 'Not saved: ' + err.message, true); });
     }
+  }
+
+  // "Ask Claude": on Android, open the Claude app directly (falls back to claude.ai if it isn't installed).
+  function claudeLink() {
+    var web = 'https://claude.ai/new';
+    if (/Android/i.test(navigator.userAgent)) {
+      return 'intent://claude.ai/new#Intent;scheme=https;package=com.anthropic.claude;S.browser_fallback_url=' + encodeURIComponent(web) + ';end';
+    }
+    return web;
   }
 
   // ↻ button: pull everything again right now (calendar, Sheet, school menu, weather).
